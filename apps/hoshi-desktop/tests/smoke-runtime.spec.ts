@@ -92,7 +92,7 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
     } else {
       const home = options.cwd
       smokeHome = home
-      const installed = join(home, 'profiles', 'desktop', 'node_modules', 'desktop-installed-smoke-plugin')
+      const installed = join(home, 'profiles', 'hoshi', 'node_modules', 'desktop-installed-smoke-plugin')
       if (args.includes('add')) cpSync(join(home, 'desktop-installed-smoke-plugin'), installed, { recursive: true })
       else {
         if (!args.includes('remove') || !isAbsolute(home) || dirname(home) !== resolve(tmpdir())

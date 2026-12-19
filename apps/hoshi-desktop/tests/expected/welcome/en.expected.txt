@@ -1,6 +1,6 @@
-DeepSeek Harness
-DeepSeek Harness
-Welcome to DeepSeek Harness
+Hoshi Harness
+Hoshi Harness
+Welcome to Hoshi Harness
 Build potential. Explore intelligence.
 Sign in
 Add API Key

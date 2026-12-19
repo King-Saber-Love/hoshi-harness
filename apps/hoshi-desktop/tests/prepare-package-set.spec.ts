@@ -33,7 +33,7 @@ describe('desktop package-set selection', () => {
         dependencies: { '@deepseek-ai/dsh-base': '^1.0.0', external: '^2.0.0' },
         optionalDependencies: { '@deepseek-ai/platform-package': '1.0.0', '@deepseek-ai/missing-platform': '1.0.0' },
       })],
-      ['@deepseek-ai/dsh-desktop-host', packed('@deepseek-ai/dsh-desktop-host', {
+      ['@deepseek-ai/hoshi-desktop-host', packed('@deepseek-ai/hoshi-desktop-host', {
         dependencies: { '@deepseek-ai/dsh': '^1.0.0' },
       })],
       ['@deepseek-ai/dsh-base', packed('@deepseek-ai/dsh-base', {
@@ -47,7 +47,7 @@ describe('desktop package-set selection', () => {
       '@deepseek-ai/cordis',
       '@deepseek-ai/dsh',
       '@deepseek-ai/dsh-base',
-      '@deepseek-ai/dsh-desktop-host',
+      '@deepseek-ai/hoshi-desktop-host',
       '@deepseek-ai/platform-package',
     ])
   })
@@ -59,7 +59,7 @@ describe('desktop package-set selection', () => {
       ['@deepseek-ai/dsh', packed('@deepseek-ai/dsh', {
         dependencies: { [dependency]: '^1.0.0' },
       })],
-      ['@deepseek-ai/dsh-desktop-host', packed('@deepseek-ai/dsh-desktop-host', {
+      ['@deepseek-ai/hoshi-desktop-host', packed('@deepseek-ai/hoshi-desktop-host', {
         dependencies: { '@deepseek-ai/dsh': '^1.0.0' },
       })],
     ])
@@ -77,10 +77,10 @@ describe('desktop package-set selection', () => {
           '@deepseek-ai/libreoffice-kit-wasm': '0.0.1',
         },
       })],
-      ['@deepseek-ai/dsh-desktop-host', packed('@deepseek-ai/dsh-desktop-host')],
+      ['@deepseek-ai/hoshi-desktop-host', packed('@deepseek-ai/hoshi-desktop-host')],
     ])
     expect(selectDesktopPackageClosure(available, { platform: 'win32', arch: 'x64' }).map(entry => entry.manifest.name)).toEqual([
-      '@deepseek-ai/dsh', '@deepseek-ai/dsh-desktop-host',
+      '@deepseek-ai/dsh', '@deepseek-ai/hoshi-desktop-host',
     ])
   })
 
@@ -105,7 +105,7 @@ const macProvider = '@deepseek-ai/dsh-cua-macos'
 const webBundle = '@deepseek-ai/dsh-web-app'
 const targetManifests = () => new Map<string, PackedDesktopPackage>([
   ['@deepseek-ai/dsh', packed('@deepseek-ai/dsh', { dependencies: { [webBundle]: '1.0.0' } })],
-  ['@deepseek-ai/dsh-desktop-host', packed('@deepseek-ai/dsh-desktop-host')],
+  ['@deepseek-ai/hoshi-desktop-host', packed('@deepseek-ai/hoshi-desktop-host')],
   [webBundle, packed(webBundle, {
     optionalDependencies: { [macProvider]: '1.0.0' }, dependencies: { '@deepseek-ai/dsh-cua': '1.0.0' },
   })],
@@ -149,7 +149,7 @@ it('copies no macOS tarball into the Windows package set', () => {
     const folder = join(root, stem, 'package')
     mkdirSync(folder, { recursive: true })
     writeFileSync(join(folder, 'package.json'), JSON.stringify(entry.manifest))
-    if (name === '@deepseek-ai/dsh-desktop-host') {
+    if (name === '@deepseek-ai/hoshi-desktop-host') {
       for (const file of DESKTOP_HOST_RUNTIME_FILES) {
         mkdirSync(join(folder, file, '..'), { recursive: true })
         writeFileSync(join(folder, file), '')

@@ -1,7 +1,7 @@
-import { prepareWebsiteInstaller } from '@deepseek-ai/dsh-desktop-publisher/desktop-website-installer.ts'
-import { publishDesktopRelease, type DesktopPublishOperations, type DesktopRemoteObject } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish.ts'
+import { prepareWebsiteInstaller } from '@deepseek-ai/hoshi-desktop-publisher/desktop-website-installer.ts'
+import { publishDesktopRelease, type DesktopPublishOperations, type DesktopRemoteObject } from '@deepseek-ai/hoshi-desktop-publisher/desktop-publish.ts'
 import { rollbackDesktopChannel } from '../scripts/desktop-rollback.ts'
-import { prepareDesktopRollout } from '@deepseek-ai/dsh-desktop-publisher/desktop-rollout.ts'
+import { prepareDesktopRollout } from '@deepseek-ai/hoshi-desktop-publisher/desktop-rollout.ts'
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { unzipSync } from 'fflate'
 import { afterEach, expect, it } from 'vitest'
 import { desktopReleasesRoot, retainDesktopCi, resolveDesktopRetentionRunner } from '../scripts/retain-desktop-ci.ts'
-import { verifyRetainedDesktopRelease } from '@deepseek-ai/dsh-desktop-publisher/desktop-release-store.ts'
+import { verifyRetainedDesktopRelease } from '@deepseek-ai/hoshi-desktop-publisher/desktop-release-store.ts'
 import { verifyDesktopArchive } from '../scripts/archive-desktop-ci.ts'
 import { prepareDesktopPublication } from '../scripts/publish-desktop-ci.ts'
 
@@ -28,10 +28,10 @@ async function retainedFixture(target: 'win-x64' | 'mac-x64' | 'mac-arm64', qual
   await mkdir(join(config, 'presets'), { recursive: true })
   await writeFile(join(appRoot, 'package.json'), '{"version":"1.0.0"}')
   await writeFile(join(config, 'presets/test.env'), `DSH_DESKTOP_AUTO_UPDATE_ENV=test\nDOWNLOAD_TEST_RELEASE_ID=${'a'.repeat(32)}\n`)
-  const names = debug ? (target === 'win-x64' ? [`deepseek-harness-1.0.0-win-x64-${qualification}.exe`]
-    : [`deepseek-harness-1.0.0-${target}-${qualification}.dmg`, `deepseek-harness-1.0.0-${target}-${qualification}.zip`]) : target === 'win-x64'
-    ? ['deepseek-harness-1.0.0-win-x64.exe', 'deepseek-harness-1.0.0-win-x64.exe.blockmap', 'win-x64-release.json', 'stable.yml']
-    : [`deepseek-harness-1.0.0-${target}.dmg`, `deepseek-harness-1.0.0-${target}.zip`, `deepseek-harness-1.0.0-${target}.zip.blockmap`, `${target}-release.json`, 'stable-mac.yml']
+  const names = debug ? (target === 'win-x64' ? [`hoshi-harness-1.0.0-win-x64-${qualification}.exe`]
+    : [`hoshi-harness-1.0.0-${target}-${qualification}.dmg`, `hoshi-harness-1.0.0-${target}-${qualification}.zip`]) : target === 'win-x64'
+    ? ['hoshi-harness-1.0.0-win-x64.exe', 'hoshi-harness-1.0.0-win-x64.exe.blockmap', 'win-x64-release.json', 'stable.yml']
+    : [`hoshi-harness-1.0.0-${target}.dmg`, `hoshi-harness-1.0.0-${target}.zip`, `hoshi-harness-1.0.0-${target}.zip.blockmap`, `${target}-release.json`, 'stable-mac.yml']
   await Promise.all(names.map(name => writeFile(join(artifacts, name), `fixture ${name}`)))
   const env = {
     DSH_DESKTOP_RELEASES_DIR: '', DSH_PACKAGING_CONFIG_DIR: config, DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_TARGET_PLATFORM: target === 'win-x64' ? 'win32' : 'darwin',
@@ -201,7 +201,7 @@ it.each([
   const id = 'a'.repeat(32)
   const prefix = production ? 'dsh-desk' : `dsh-desk/${id}`
   const commit = 'b'.repeat(40)
-  const filename = 'deepseek-harness-1.0.0-linux-x86_64.AppImage'
+  const filename = 'hoshi-harness-1.0.0-linux-x86_64.AppImage'
   const env = {
     DSH_PACKAGING_CONFIG_DIR: config, DSH_PACKAGING_PRESET: preset, DSH_DESKTOP_UPDATE_CHANNEL: channel,
     DSH_DESKTOP_TARGET_PLATFORM: 'linux', DSH_DESKTOP_TARGET_ARCH: 'x64', PACKAGE_SOURCE_REF: 'master',
@@ -222,7 +222,7 @@ it.each([
   const entry = { url: filename, size: payload.length, sha512: createHash('sha512').update(payload).digest('base64') }
   const yaml = (file = entry) => JSON.stringify({ version: record.version, files: [file], packages: { x64: { path: 'stale.7z' } } })
   await writeFile(join(artifacts, filename), payload)
-  await writeFile(join(artifacts, 'deepseek-harness-0.9.0-linux-x86_64.AppImage'), payload)
+  await writeFile(join(artifacts, 'hoshi-harness-0.9.0-linux-x86_64.AppImage'), payload)
   await writeFile(join(artifacts, 'other-linux.yml'), yaml())
   const completionPath = join(artifacts, 'linux-x64-release.json')
   await writeFile(completionPath, JSON.stringify(record))

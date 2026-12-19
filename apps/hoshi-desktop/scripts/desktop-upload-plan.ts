@@ -1,8 +1,8 @@
 /** Validate packaged Desktop update artifacts before any network upload begins. */
 
 import type { DesktopPackageTargetName } from './package-target.ts'
-import type { DesktopUploadArtifact, DesktopUploadPlan } from '@deepseek-ai/dsh-desktop-publisher/desktop-upload-types.ts'
-import { desktopUpdatePayloadFilename } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-targets.ts'
+import type { DesktopUploadArtifact, DesktopUploadPlan } from '@deepseek-ai/hoshi-desktop-publisher/desktop-upload-types.ts'
+import { desktopUpdatePayloadFilename } from '@deepseek-ai/hoshi-desktop-publisher/desktop-publish-targets.ts'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
@@ -14,11 +14,11 @@ import {
   desktopUpdateMetadataFilename,
   resolveDesktopAutoUpdateConfig,
   resolveDesktopUploadConfig,
-} from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
+} from '@deepseek-ai/hoshi-desktop-publisher/desktop-auto-update-environment.mjs'
 import { desktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { validateDesktopBuildVersion } from './desktop-build-version.mjs'
 
-export type { DesktopUploadArtifact, DesktopUploadPlan } from '@deepseek-ai/dsh-desktop-publisher/desktop-upload-types.ts'
+export type { DesktopUploadArtifact, DesktopUploadPlan } from '@deepseek-ai/hoshi-desktop-publisher/desktop-upload-types.ts'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
@@ -241,7 +241,7 @@ export async function validateDesktopUploadFiles(targetName: DesktopPackageTarge
     throw new Error(`desktop upload: ${metadataFilename}.files must contain exactly one target update file`)
   }
 
-  const base = `deepseek-harness-${buildVersion}-${targetName}`
+  const base = `hoshi-harness-${buildVersion}-${targetName}`
   const updaterInfo = updateFileInfo(metadata.files[0], `${metadataFilename}.files[0]`, desktopUpdatePayloadFilename(buildVersion, targetName))
   if (target.platform === 'linux' && (object(metadata.files[0], 'files[0]').url !== updaterInfo.filename
     || (metadata.path !== undefined && metadata.path !== updaterInfo.filename)

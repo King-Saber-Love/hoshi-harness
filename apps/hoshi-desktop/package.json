@@ -8,7 +8,7 @@
     "name": "Hangzhou DeepSeek Artificial Intelligence Co., Ltd."
   },
   "type": "module",
-  "desktopName": "deepseek-harness.desktop",
+  "desktopName": "hoshi-harness.desktop",
   "main": "lib/main.js",
   "scripts": {
     "test:installer": "node scripts/test-windows-installer.mjs",
@@ -103,7 +103,7 @@
     "@deepseek-ai/dsh-util-file-drag": "workspace:*",
     "@deepseek-ai/dsh-client-ui-file-actions": "workspace:*",
     "tencentcloud-sdk-nodejs-teo": "4.1.330",
-    "@deepseek-ai/dsh-desktop-publisher": "workspace:*",
+    "@deepseek-ai/hoshi-desktop-publisher": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*"
   }
 }
