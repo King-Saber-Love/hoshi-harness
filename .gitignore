@@ -4,6 +4,10 @@ apps/desktop/.env.windows
 apps/desktop/.env.linux
 apps/desktop/.env.macos
 apps/desktop/*.p12
+apps/hoshi-desktop/.env.windows
+apps/hoshi-desktop/.env.linux
+apps/hoshi-desktop/.env.macos
+apps/hoshi-desktop/*.p12
 node_modules/
 lib/
 *.tsbuildinfo
@@ -34,6 +38,8 @@ dist-exe/
 /dist/
 apps/desktop/.desktop-build/
 apps/desktop/.desktop-dev/
+apps/hoshi-desktop/.desktop-build/
+apps/hoshi-desktop/.desktop-dev/
 python/sdk-runtime/src/deepseek_harness_runtime/runtime/
 __pycache__/
 python/**/.pytest_cache/

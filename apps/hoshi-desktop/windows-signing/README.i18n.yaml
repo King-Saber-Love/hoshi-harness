@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write apps/hoshi-desktop/windows-signing/README.md
+/:
+  en: 5b2af461afadb867
+  zh: c7558c795a752944
+/windows-signing-and-runner-operations:
+  en: 84d3e6cc5ed5f3fb
+  zh: abe0fa59a69161b1
+/windows-signing-and-runner-operations/summary:
+  en: 3eec637b807a2d4c
+  zh: e042992b9ea83345
+/windows-signing-and-runner-operations/table-of-contents:
+  en: 3a812cc5ad554fd3
+  zh: 0401b5764c155c0b
+/windows-signing-and-runner-operations/trust-and-isolation-limits:
+  en: 0c261f3948178d55
+  zh: 1086cd882468ad8f
+/windows-signing-and-runner-operations/machine-setup-and-runner-startup:
+  en: 3973522dd2909fd5
+  zh: 55f8e5de0b78534f
+/windows-signing-and-runner-operations/machine-setup-and-runner-startup/supervised-startup:
+  en: ff5fd781387b60cd
+  zh: 9f65e99bbc88b1e4
+/windows-signing-and-runner-operations/machine-setup-and-runner-startup/unattended-windows-startup:
+  en: 3b6ae5eb5177dba8
+  zh: 0e7a3edeca2286c6
+/windows-signing-and-runner-operations/machine-setup-and-runner-startup/optional-network-dependency:
+  en: 31ffd631dd215fc6
+  zh: ebfe8a3a64ed6e02
+/windows-signing-and-runner-operations/signing-configuration:
+  en: edcfbe8e179bac4a
+  zh: 972dbb7643e6a677
+/windows-signing-and-runner-operations/signing-and-timestamp-completion:
+  en: 9bd5d024b7107bcd
+  zh: 94776de507f38939
+/windows-signing-and-runner-operations/failure-records-and-operator-recovery:
+  en: 5401b605a2f3a44e
+  zh: fc1f6ee667bcd20d
+/windows-signing-and-runner-operations/signature-cache-and-concurrent-stages:
+  en: 34813c2512daf3dd
+  zh: bc8a06743eb85460
+/windows-signing-and-runner-operations/verification-limits:
+  en: a23a1c5f6052efa0
+  zh: 36c5085c9742933f
+/windows-signing-and-runner-operations/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269
