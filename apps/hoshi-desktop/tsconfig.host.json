@@ -9,7 +9,7 @@
   ],
   "references": [
     {
-      "path": "../desktop-host"
+      "path": "../hoshi-desktop-host"
     },
     {
       "path": "../../packages/shared-texture/shared-texture/tsconfig.host.json"
