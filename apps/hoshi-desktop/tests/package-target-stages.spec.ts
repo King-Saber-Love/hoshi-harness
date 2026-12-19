@@ -167,7 +167,7 @@ it.each(['pack', 'runtime'] as const)('drains the other Windows preparation afte
     ;(failed === 'pack' ? runtime : pack).resolve(undefined)
     expect(await outcome).toBe(failure)
     expect(stages.filter(stage => stage.startsWith('run release:pack'))).toHaveLength(1)
-    expect(stages.some(stage => stage.startsWith('--dir apps/desktop-host pack'))).toBe(false)
+    expect(stages.some(stage => stage.startsWith('--dir apps/hoshi-desktop-host pack'))).toBe(false)
     expect(stages.some(stage => stage.startsWith('--dir native/system'))).toBe(false)
     expect(stages.some(stage => stage.startsWith('run sign:primary-runtime'))).toBe(false)
     expect(stages.some(stage => stage.startsWith('run prepare:packages') || stage.startsWith('run prepare:dsh'))).toBe(false)
@@ -303,7 +303,7 @@ it.each([
   expect(failedAt).toBeGreaterThanOrEqual(0)
   expect(stages.slice(failedAt + 1)).toEqual(
     target === 'win-x64' && failure.startsWith('exec tsx') ? ['run prepare:runtime'] : [])
-  expect(stages.some(stage => stage.startsWith('--dir apps/desktop-host pack'))).toBe(false)
+  expect(stages.some(stage => stage.startsWith('--dir apps/hoshi-desktop-host pack'))).toBe(false)
   expect(writeFileSync).not.toHaveBeenCalled()
 })
 

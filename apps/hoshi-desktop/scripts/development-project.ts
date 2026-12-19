@@ -136,12 +136,12 @@ export function prepareDevelopmentProject(options: DevelopmentProjectOptions): s
   const hostManifest = readManifest(join(options.hostDir, 'package.json'))
   if (hostManifest.name !== '@deepseek-ai/hoshi-desktop-host' || hostManifest.version !== options.release.version) {
     throw new Error(
-      `desktop development: apps/desktop-host must be @deepseek-ai/hoshi-desktop-host@${options.release.version}, found `
+      `desktop development: apps/hoshi-desktop-host must be @deepseek-ai/hoshi-desktop-host@${options.release.version}, found `
       + `${String(hostManifest.name)}@${String(hostManifest.version)}`,
     )
   }
   if (!existsSync(join(options.hostDir, 'lib', 'index.js'))) {
-    throw new Error('desktop development: apps/desktop-host/lib/index.js is missing; run pnpm run build')
+    throw new Error('desktop development: apps/hoshi-desktop-host/lib/index.js is missing; run pnpm run build')
   }
 
   removeOwnedPath(options.projectDir)
@@ -155,7 +155,7 @@ export function prepareDevelopmentProject(options: DevelopmentProjectOptions): s
   const dshLink = join(destinationModules, '@deepseek-ai', 'dsh')
   removeOwnedPath(dshLink)
   linkDirectory(options.cliDir, dshLink)
-  const hostLink = join(destinationModules, '@deepseek-ai', 'dsh-desktop-host')
+  const hostLink = join(destinationModules, '@deepseek-ai', 'hoshi-desktop-host')
   removeOwnedPath(hostLink)
   linkDirectory(options.hostDir, hostLink)
   const sharedPackages = [...new Set([...names, '@deepseek-ai/dsh', '@deepseek-ai/hoshi-desktop-host'])].flatMap((name) => {

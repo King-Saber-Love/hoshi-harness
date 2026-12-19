@@ -6,7 +6,7 @@ import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { installDesktopUpdateTaskControl } from '../../../desktop-host/lib/types/update-tasks.js'
+import { installDesktopUpdateTaskControl } from '../../../hoshi-desktop-host/lib/types/update-tasks.js'
 import { ready } from './host-update-control.mjs'
 
 const root = process.argv[2]

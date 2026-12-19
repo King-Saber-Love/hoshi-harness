@@ -12,7 +12,7 @@ import { prepareDevelopmentProject } from '../scripts/development-project.ts'
 /** Repository root of this checkout. */
 export const repository = fileURLToPath(new URL('../../../', import.meta.url))
 /** Built Host entry that these tests require. */
-export const builtHost = join(repository, 'apps/desktop-host/lib/index.js')
+export const builtHost = join(repository, 'apps/hoshi-desktop-host/lib/index.js')
 
 function version(path: string): string {
   return (JSON.parse(readFileSync(path, 'utf8')) as { version: string }).version
@@ -36,7 +36,7 @@ export async function prepareDesktopHome(root: string): Promise<{ home: string; 
   const project = prepareDevelopmentProject({
     projectDir: join(root, 'project'),
     cliDir: join(repository, 'apps/cli'),
-    hostDir: join(repository, 'apps/desktop-host'),
+    hostDir: join(repository, 'apps/hoshi-desktop-host'),
     dependencyDir: join(repository, 'node_modules/.pnpm/node_modules'),
     release: {
       schemaVersion: 1,

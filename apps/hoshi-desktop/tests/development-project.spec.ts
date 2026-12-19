@@ -56,7 +56,7 @@ describe('desktop development project', () => {
   it('manages development plugins without modifying the linked workspace packages', async () => {
     const root = temporaryRoot()
     const cli = join(root, 'apps', 'cli')
-    const host = join(root, 'apps', 'desktop-host')
+    const host = join(root, 'apps', 'hoshi-desktop-host')
     const dependencies = join(root, 'workspace-dependencies')
     mkdirSync(join(cli, 'lib'), { recursive: true })
     mkdirSync(join(host, 'lib'), { recursive: true })
@@ -80,7 +80,7 @@ describe('desktop development project', () => {
       target: 'win-x64',
     })
     expect(realpathSync(join(project, 'node_modules', '@deepseek-ai', 'dsh'))).toBe(realpathSync(cli))
-    expect(realpathSync(join(project, 'node_modules', '@deepseek-ai', 'dsh-desktop-host'))).toBe(realpathSync(host))
+    expect(realpathSync(join(project, 'node_modules', '@deepseek-ai', 'hoshi-desktop-host'))).toBe(realpathSync(host))
     expect(realpathSync(join(project, 'node_modules', 'plain-dependency')))
       .toBe(realpathSync(join(dependencies, 'plain-dependency')))
     expect(realpathSync(join(project, 'node_modules', '@scope', 'dependency')))
@@ -105,7 +105,7 @@ describe('desktop development project', () => {
   it('rejects a CLI package from another release', () => {
     const root = temporaryRoot()
     const cli = join(root, 'apps', 'cli')
-    const host = join(root, 'apps', 'desktop-host')
+    const host = join(root, 'apps', 'hoshi-desktop-host')
     const dependencies = join(root, 'workspace-dependencies')
     mkdirSync(join(cli, 'lib'), { recursive: true })
     mkdirSync(join(host, 'lib'), { recursive: true })

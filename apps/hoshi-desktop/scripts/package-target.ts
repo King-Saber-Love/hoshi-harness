@@ -523,7 +523,7 @@ export async function packageTarget(
     ], buildEnv, REPOSITORY_ROOT)
     await executePreparation([
       '--dir',
-      'apps/desktop-host',
+      'apps/hoshi-desktop-host',
       'pack',
       '--pack-destination',
       buildPaths.packedDsh,

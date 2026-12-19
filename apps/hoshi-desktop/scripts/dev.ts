@@ -113,7 +113,7 @@ async function main(): Promise<void> {
   }
   for (const path of [
     join(APP_ROOT, 'lib', 'main.js'),
-    join(REPOSITORY_ROOT, 'apps', 'desktop-host', 'lib', 'index.js'),
+    join(REPOSITORY_ROOT, 'apps', 'hoshi-desktop-host', 'lib', 'index.js'),
   ]) {
     if (!existsSync(path)) throw new Error(`desktop development: missing built artifact ${path}`)
   }
@@ -130,7 +130,7 @@ async function main(): Promise<void> {
   prepareDevelopmentProject({
     projectDir: join(DEVELOPMENT_ROOT, 'project'),
     cliDir: join(REPOSITORY_ROOT, 'apps', 'cli'),
-    hostDir: join(REPOSITORY_ROOT, 'apps', 'desktop-host'),
+    hostDir: join(REPOSITORY_ROOT, 'apps', 'hoshi-desktop-host'),
     dependencyDir: join(REPOSITORY_ROOT, 'node_modules', '.pnpm', 'node_modules'),
     release,
     target: resolveDesktopBuildTarget(),

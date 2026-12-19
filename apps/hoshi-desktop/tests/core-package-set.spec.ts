@@ -41,7 +41,7 @@ function packageSetProject(): {
   const hostBody = Buffer.from('host')
   const dsh = record('@deepseek-ai/dsh', 'dsh.tgz', dshBody)
   const base = record('@deepseek-ai/dsh-base', 'dsh-base.tgz', baseBody)
-  const host = record('@deepseek-ai/hoshi-desktop-host', 'dsh-desktop-host.tgz', hostBody)
+  const host = record('@deepseek-ai/hoshi-desktop-host', 'hoshi-desktop-host.tgz', hostBody)
   writeFileSync(join(packageDir, dsh.file), dshBody)
   writeFileSync(join(packageDir, base.file), baseBody)
   writeFileSync(join(packageDir, host.file), hostBody)
@@ -64,7 +64,7 @@ describe('desktop core package set', () => {
     expect(desktopCorePackageOverrides(packageSet)).toEqual({
       '@deepseek-ai/dsh': 'file:./desktop-packages/dsh.tgz',
       '@deepseek-ai/dsh-base': 'file:./desktop-packages/dsh-base.tgz',
-      '@deepseek-ai/hoshi-desktop-host': 'file:./desktop-packages/dsh-desktop-host.tgz',
+      '@deepseek-ai/hoshi-desktop-host': 'file:./desktop-packages/hoshi-desktop-host.tgz',
     })
   })
 
