@@ -1,14 +1,13 @@
 import type { ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
-/** Native welcome operations using the shared Web authentication and RPC APIs. */
+/** Native welcome operations against the enterprise gateway gate and the Host's shared settings. */
 
 import { randomUUID } from 'node:crypto'
-import { desktopAccountBackend, type DesktopAccountBackend } from './account-backend.ts'
+import type { WelcomeSignInResult } from './welcome-api.ts'
 
 /** Metadata needed before the native entry or workspace becomes visible. */
 export interface WelcomeState {
+  /** Whether the Host holds a live enterprise gateway session. */
   readonly loggedIn: boolean
-  readonly hasApiKey: boolean
-  readonly writable: boolean
   readonly localePreference: string | null
   /** Effective Host theme preference; absent or invalid optional theme settings use system appearance. */
   readonly themePreference: 'light' | 'dark' | 'system'
@@ -18,18 +17,24 @@ export interface WelcomeState {
 export interface DesktopWelcomeBackend {
   /** @returns the current Host policy; every read observes live configuration. */
   analyticsEnabled(): Promise<boolean>
-  readonly account: DesktopAccountBackend
   /** @param event - desktop-owned fields. @returns after local Host intake. */
   report(event: ProductEvent): Promise<void>
-  /** @returns Configured-key presence and the shared language and theme preferences, without credential values. */
+  /** @returns Enterprise session state and the shared language and theme preferences. */
   read(): Promise<WelcomeState>
   /** @returns The saved UI language without account or provider requests. */
   readLocalePreference(): Promise<string | null>
   /**
-   * @param apiKey - User-entered official provider key.
-   * @returns A safe write outcome without provider diagnostics.
+   * Submit enterprise credentials to the Host's gateway gate.
+   * @param username - enterprise account name.
+   * @param password - enterprise account password.
+   * @returns a safe outcome without provider diagnostics or credential values.
    */
-  save(apiKey: string): Promise<{ ok: boolean }>
+  signIn(username: string, password: string): Promise<WelcomeSignInResult>
+  /**
+   * Revoke the enterprise session at the Host.
+   * @returns whether the Host confirmed the revocation.
+   */
+  signOut(): Promise<boolean>
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -41,7 +46,7 @@ function record(value: unknown): value is Record<string, unknown> {
  * @param hostUrl - URL of the running Desktop Host; only its origin is used.
  * @param cookie - Desktop-private authentication header for this owned Host.
  * @param send - HTTP client for Host requests.
- * @returns metadata reads and write-only credential operations over standard RPC.
+ * @returns enterprise sign-in and metadata reads over the Host's routes and standard RPC.
  */
 export function connectDesktopWelcome(
   hostUrl: string,
@@ -68,16 +73,23 @@ export function connectDesktopWelcome(
     }
     return envelope.result.value
   }
-  const account = desktopAccountBackend(origin, invoke, cookie)
-  const settingsAndReference = async () => {
-    const settings = await invoke({ namespace: 'settings', method: 'describe', args: {} })
-    if (!record(settings) || !Array.isArray(settings.namespaces)) throw new Error('desktop welcome: missing settings namespaces')
-    const official: unknown = settings.namespaces.find((item: unknown) => record(item) && item.ns === 'llm-deepseek')
-    if (official === undefined) return { settings: { namespaces: settings.namespaces }, ref: undefined }
-    if (!record(official) || !record(official.value) || typeof official.value.apiKeyEnv !== 'string') {
-      throw new Error('desktop welcome: missing official DeepSeek credential reference')
-    }
-    return { settings: { namespaces: settings.namespaces }, ref: official.value.apiKeyEnv }
+  const gatewayRequest = async (path: string, init: RequestInit = {}): Promise<{ ok: boolean; body: unknown }> => {
+    const response = await send(new URL(path, origin).href, {
+      redirect: 'error', ...init,
+      headers: { ...init.headers, cookie },
+      signal: AbortSignal.timeout(15_000),
+    })
+    const body: unknown = await response.json().catch(() => undefined)
+    return { ok: response.ok, body }
+  }
+  const session = async (): Promise<boolean> => {
+    const { ok, body } = await gatewayRequest('/hoshi/session')
+    return ok && record(body) && body.loggedIn === true
+  }
+  const settings = async (): Promise<unknown[]> => {
+    const value = await invoke({ namespace: 'settings', method: 'describe', args: {} })
+    if (!record(value) || !Array.isArray(value.namespaces)) throw new Error('desktop welcome: missing settings namespaces')
+    return value.namespaces
   }
   const localePreference = (namespaces: unknown[]): string | null => {
     const locale: unknown = namespaces.find((item: unknown) => record(item) && item.ns === 'locale')
@@ -95,43 +107,11 @@ export function connectDesktopWelcome(
     console.warn('desktop appearance: invalid Host theme preference; using system appearance')
     return 'system'
   }
-  const read = async (): Promise<WelcomeState> => {
-    const { settings, ref } = await settingsAndReference()
-    const providers = await invoke({ namespace: 'llm', method: 'listConfigurableProviders', args: {} })
-    if (!Array.isArray(providers)) throw new Error('desktop welcome: invalid provider directory')
-    const namespaces = settings.namespaces
-    const refs = providers.flatMap((provider: unknown) => {
-      if (!record(provider) || typeof provider.settingsNs !== 'string' || !Array.isArray(provider.settingsPath)) {
-        throw new Error('desktop welcome: invalid provider settings address')
-      }
-      const namespace: unknown = namespaces.find((item: unknown) => record(item) && item.ns === provider.settingsNs)
-      let value: unknown = record(namespace) ? namespace.value : undefined
-      for (const key of provider.settingsPath as unknown[]) {
-        if (typeof key !== 'string') throw new Error('desktop welcome: invalid provider settings path')
-        value = record(value) ? value[key] : undefined
-      }
-      return record(value) && typeof value.apiKeyEnv === 'string' ? [value.apiKeyEnv] : []
-    })
-    const unique = [...new Set([...(ref === undefined ? [] : [ref]), ...refs])]
-    const states: Record<string, unknown> = {}
-    // credentials.describe accepts at most 64 references per request.
-    for (let offset = 0; offset < unique.length; offset += 64) {
-      const batch = await invoke({ namespace: 'credentials', method: 'describe', args: { refs: unique.slice(offset, offset + 64) } })
-      if (!record(batch)) throw new Error('desktop welcome: invalid credential metadata')
-      Object.assign(states, batch)
-    }
-    if (ref !== undefined && !record(states[ref])) throw new Error('desktop welcome: missing credential metadata')
-    return {
-      loggedIn: (await account.state()).status === 'credential-stored',
-      hasApiKey: Object.values(states).some(value => record(value) && value.configured === true),
-      writable: ref !== undefined && record(states[ref]) && states[ref].writable === true,
-      localePreference: localePreference(namespaces),
-      themePreference: themePreference(namespaces),
-    }
-  }
   return {
-    account,
-    read,
+    async read() {
+      const [loggedIn, namespaces] = await Promise.all([session(), settings()])
+      return { loggedIn, localePreference: localePreference(namespaces), themePreference: themePreference(namespaces) }
+    },
     async analyticsEnabled() {
       const enabled = await invoke({ namespace: 'productAnalytics', method: 'enabled', args: {} }, AbortSignal.timeout(1000))
       if (typeof enabled !== 'boolean') throw new Error('desktop analytics: invalid collection policy')
@@ -139,21 +119,26 @@ export function connectDesktopWelcome(
     },
     async report(event) { await invoke({ namespace: 'productAnalytics', method: 'report', args: { event } }, AbortSignal.timeout(1000)) },
     async readLocalePreference() {
-      const settings = await invoke({ namespace: 'settings', method: 'describe', args: {} })
-      if (!record(settings) || !Array.isArray(settings.namespaces)) throw new Error('desktop welcome: missing settings namespaces')
-      return localePreference(settings.namespaces)
+      return localePreference(await settings())
     },
-    async save(apiKey) {
-      if (!/^[\x21-\x7e]+$/.test(apiKey)) return { ok: false }
+    async signIn(username, password) {
       try {
-        const { ref } = await settingsAndReference()
-        if (ref === undefined) return { ok: false }
-        await invoke({ namespace: 'credentials', method: 'set', args: { ref, value: apiKey } })
-        return { ok: true }
+        const { ok, body } = await gatewayRequest('/hoshi/login', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ username, password }),
+        })
+        if (ok && record(body) && body.ok === true) return { ok: true }
+        const message = record(body) && typeof body.message === 'string' && body.message.length <= 256
+          ? body.message : 'Sign-in failed. Please try again.'
+        return { ok: false, message }
       } catch {
-        // Provider diagnostics may contain credentials; the native form owns failure copy.
-        return { ok: false }
+        return { ok: false, message: 'Enterprise gateway is unavailable. Please try again.' }
       }
+    },
+    async signOut() {
+      const { ok, body } = await gatewayRequest('/hoshi/logout', { method: 'POST' })
+      return ok && record(body) && body.ok === true
     },
   }
 }

@@ -1,83 +1,96 @@
-/** Native onboarding reuses authenticated Web RPC and never reads credential values. */
+/** Native welcome backend reads the enterprise gate and shared settings without credential values. */
 import { describe, expect, it, vi } from 'vitest'
 import { connectDesktopWelcome } from '../src/welcome-backend.ts'
 
-function transport(preference?: string) {
-  const keys = new Map<string, string>()
+function transport(options: { preference?: string; theme?: string; loggedIn?: boolean; sessionFails?: boolean } = {}) {
   const namespaces = [
-    { ns: 'llm-deepseek', value: { apiKeyEnv: 'CUSTOM_DEEPSEEK_KEY' } },
-    { ns: 'llm-pi-ai', value: { profiles: { example: { apiKeyEnv: 'EXAMPLE_API_KEY' } } } },
-    { ns: 'locale', value: preference === undefined ? {} : { preference } },
+    { ns: 'locale', value: options.preference === undefined ? {} : { preference: options.preference } },
+    { ns: 'ui-theme', value: { preference: options.theme ?? 'system' } },
   ]
-  const send = vi.fn<NonNullable<Parameters<typeof connectDesktopWelcome>[2]>>(async (_input, init) => {
-    const { rpcId, method, payload } = JSON.parse(init!.body as string) as {
-      rpcId: string
-      method: string
-      payload: { args: { ref: string; value: string; refs: string[] } }
+  const send = vi.fn<NonNullable<Parameters<typeof connectDesktopWelcome>[2]>>(async (input, init) => {
+    const path = new URL(input).pathname
+    if (path === '/hoshi/session') {
+      return options.sessionFails === true
+        ? new Response('unavailable', { status: 503 })
+        : Response.json({ loggedIn: options.loggedIn ?? true, expiresAt: Date.now() + 1000 })
     }
-    let value: unknown
-    if (method === 'account/getState') value = { links: { usageUrl: 'http://localhost/usage', topUpUrl: 'http://localhost/top_up' }, status: 'signed-out', attempt: null }
-    else if (method === 'settings/describe') value = { namespaces }
-    else if (method === 'llm/listConfigurableProviders') value = [{ settingsNs: 'llm-pi-ai', settingsPath: ['profiles', 'example'] }]
-    else if (method === 'productAnalytics/enabled') value = true
-    else if (method === 'productAnalytics/report') value = undefined
-    else if (method === 'credentials/set') keys.set(payload.args.ref, payload.args.value)
-    else value = Object.fromEntries(payload.args.refs.map(ref => [ref, { configured: keys.has(ref), writable: true }]))
+    if (path === '/hoshi/login') return Response.json({ ok: true })
+    if (path === '/hoshi/logout') return Response.json({ ok: true, confirmed: true })
+    const { rpcId, method } = JSON.parse(init!.body as string) as { rpcId: string; method: string }
+    const value = method === 'settings/describe' ? { namespaces }
+      : method === 'productAnalytics/enabled' ? true : undefined
     return Response.json({ type: 'server-response', rpcId, result: { ok: true, value } })
   })
-  return { send, keys, namespaces }
+  return { send, namespaces }
 }
 
 const url = 'http://127.0.0.1:19387/'
-const cookie = 'dsh-auth-fixture=signed'
+const cookie = 'dsh-desktop-session=private'
 
-describe('desktop welcome Web operations', () => {
-  it.each(['light', 'dark', 'system'] as const)('reads the live %s theme in the existing settings request', async (preference) => {
-    const host = transport()
-    host.namespaces.push({ ns: 'ui-theme', value: { preference } })
+describe('desktop welcome enterprise operations', () => {
+  it.each(['light', 'dark', 'system'] as const)('reads the live %s theme and the enterprise session', async (theme) => {
+    const host = transport({ theme })
     const backend = connectDesktopWelcome(url, cookie, host.send)
-    expect(await backend.read()).toMatchObject({ themePreference: preference })
+    expect(await backend.read()).toEqual({ loggedIn: true, localePreference: null, themePreference: theme })
     expect(host.send.mock.calls.filter(([input]) => input.endsWith('/api/settings/describe'))).toHaveLength(1)
-    host.namespaces.find(item => item.ns === 'ui-theme')!.value.preference = 'system'
+    expect(host.send.mock.calls.filter(([input]) => input.endsWith('/hoshi/session'))).toHaveLength(1)
+    host.namespaces[1]!.value.preference = 'system'
     expect(await backend.read()).toMatchObject({ themePreference: 'system' })
   })
 
   it('falls back for an invalid optional theme without blocking startup metadata', async () => {
-    const host = transport()
-    host.namespaces.push({ ns: 'ui-theme', value: { preference: 'invalid' } })
+    const host = transport({ theme: 'invalid' })
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      expect(await connectDesktopWelcome(url, cookie, host.send).read()).toMatchObject({ themePreference: 'system' })
+      expect(await connectDesktopWelcome(url, cookie, host.send).read()).toMatchObject({
+        loggedIn: true, themePreference: 'system',
+      })
       expect(warn).toHaveBeenCalledOnce()
     } finally { warn.mockRestore() }
   })
 
-  it('authenticates with the explicit Host cookie and stores only through the configured credential reference', async () => {
+  it('treats a failed or signed-out session route as signed out', async () => {
+    const offline = connectDesktopWelcome(url, cookie, transport({ sessionFails: true }).send)
+    expect(await offline.read()).toMatchObject({ loggedIn: false })
+    const signedOut = connectDesktopWelcome(url, cookie, transport({ loggedIn: false }).send)
+    expect(await signedOut.read()).toMatchObject({ loggedIn: false })
+  })
+
+  it('submits credentials to the Host gate with the explicit private cookie', async () => {
     const host = transport()
     const backend = connectDesktopWelcome(url, cookie, host.send)
-    expect(await backend.analyticsEnabled()).toBe(true)
-    expect(await backend.save('sk-example')).toEqual({ ok: true })
-    expect(host.keys.get('CUSTOM_DEEPSEEK_KEY')).toBe('sk-example')
-    expect(await backend.read()).toEqual({ loggedIn: false, hasApiKey: true, writable: true, localePreference: null, themePreference: 'system' })
-    for (const [input, init] of host.send.mock.calls) {
-      expect(input).toMatch(/^http:\/\/127\.0\.0\.1:19387\/api\//u)
-      expect(init).toMatchObject({ redirect: 'error', headers: { cookie } })
-      expect(init).not.toHaveProperty('credentials')
-    }
+    expect(await backend.signIn('alice', 'secret')).toEqual({ ok: true })
+    const [input, init] = host.send.mock.calls.at(-1)!
+    expect(input).toBe('http://127.0.0.1:19387/hoshi/login')
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error', headers: { cookie, 'content-type': 'application/json' } })
+    expect(init).not.toHaveProperty('credentials')
+    expect(JSON.parse(init!.body as string)).toEqual({ username: 'alice', password: 'secret' })
   })
 
-  it('reads the explicit language preference and recognizes another provider key', async () => {
-    const host = transport('zh')
-    host.keys.set('EXAMPLE_API_KEY', 'sk-other')
+  it('returns a gateway message without credential diagnostics on a refused sign-in', async () => {
+    const { send } = transport()
+    send.mockResolvedValueOnce(Response.json({ ok: false, message: 'Username or password is incorrect.' }, { status: 401 }))
+    const backend = connectDesktopWelcome(url, cookie, send)
+    expect(await backend.signIn('alice', 'wrong')).toEqual({ ok: false, message: 'Username or password is incorrect.' })
+    send.mockRejectedValueOnce(new Error('private credential sk-must-not-leak'))
+    expect(await backend.signIn('alice', 'secret')).toEqual({
+      ok: false, message: 'Enterprise gateway is unavailable. Please try again.',
+    })
+  })
+
+  it('revokes the enterprise session at the Host with the explicit private cookie', async () => {
+    const host = transport()
     const backend = connectDesktopWelcome(url, cookie, host.send)
-    expect(await backend.read()).toMatchObject({ localePreference: 'zh', hasApiKey: true })
-    host.keys.clear()
-    expect(await backend.read()).toMatchObject({ hasApiKey: false })
-    expect(host.send.mock.calls.every(([, init]) => !(init?.body as string | undefined)?.includes('credentials/set'))).toBe(true)
+    expect(await backend.signOut()).toBe(true)
+    const [input, init] = host.send.mock.calls.at(-1)!
+    expect(input).toBe('http://127.0.0.1:19387/hoshi/logout')
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error', headers: { cookie } })
+    host.send.mockResolvedValueOnce(Response.json({ ok: false }, { status: 500 }))
+    expect(await backend.signOut()).toBe(false)
   })
 
-  it('reads language without querying account or model providers', async () => {
-    const host = transport('zh')
+  it('reads the explicit language preference with one settings request', async () => {
+    const host = transport({ preference: 'zh' })
     const backend = connectDesktopWelcome(url, cookie, host.send)
     host.send.mockClear()
     expect(await backend.readLocalePreference()).toBe('zh')
@@ -85,32 +98,17 @@ describe('desktop welcome Web operations', () => {
     expect(host.send.mock.calls[0]![0]).toContain('/api/settings/describe')
   })
 
-  it('allows profiles without the official provider and retains custom key detection', async () => {
-    const host = transport()
-    host.namespaces.splice(0, 1)
-    const backend = connectDesktopWelcome(url, cookie, host.send)
-    expect(await backend.read()).toMatchObject({ hasApiKey: false, writable: false })
-    host.keys.set('EXAMPLE_API_KEY', 'custom-key')
-    expect(await backend.read()).toMatchObject({ hasApiKey: true, writable: false })
-    expect(await backend.save('official-key')).toEqual({ ok: false })
-    expect(host.keys.has('undefined')).toBe(false)
-  })
-
-  it.each(['', 'bad key', 'key\n'])('rejects malformed keys without contacting a provider: %s', async (value) => {
+  it('sends the cookie explicitly on every request and rejects unmatched RPC envelopes', async () => {
     const host = transport()
     const backend = connectDesktopWelcome(url, cookie, host.send)
-    host.send.mockClear()
-    expect(await backend.save(value)).toEqual({ ok: false })
-    expect(host.send).not.toHaveBeenCalled()
-  })
-
-  it('keeps provider diagnostics out of failures and rejects unmatched RPC envelopes', async () => {
-    const host = transport()
-    const backend = connectDesktopWelcome(url, cookie, host.send)
-    host.send.mockRejectedValueOnce(new Error('private credential sk-must-not-leak'))
-    expect(await backend.save('sk-example')).toEqual({ ok: false })
+    expect(await backend.analyticsEnabled()).toBe(true)
+    for (const [input, init] of host.send.mock.calls) {
+      expect(input).toMatch(/^http:\/\/127\.0\.0\.1:19387\/(api|hoshi)\//u)
+      expect(init).toMatchObject({ redirect: 'error', headers: { cookie } })
+      expect(init).not.toHaveProperty('credentials')
+    }
     host.send.mockResolvedValueOnce(Response.json({ type: 'server-response', rpcId: 'other', result: { ok: true } }))
-    await expect(backend.read()).rejects.toThrow('Web RPC failed')
+    await expect(backend.readLocalePreference()).rejects.toThrow('Web RPC failed')
   })
 
   it('submits native analytics through authenticated RPC with a bounded request', async () => {

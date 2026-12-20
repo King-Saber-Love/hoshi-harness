@@ -16,7 +16,9 @@
     "lib/index.js",
     "lib/cli.js",
     "cordis.patch.yml",
-    "brand"
+    "account-client",
+    "brand",
+    "enterprise"
   ],
   "dependencies": {
     "koffi": "3.1.1",

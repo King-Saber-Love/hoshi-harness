@@ -1,0 +1,165 @@
+/** Single enterprise gateway sign-in gate for the Desktop Host. */
+import { resolveGatewayUrl } from './gateway.js'
+import { parseLoginRequest } from './protocol.js'
+import { loginPage } from './login-page.js'
+import { HoshiGatewayError } from './errors.js'
+import { SessionGate } from './session.js'
+
+/** Stable plugin name used by the profile patch row. */
+export const name = 'hoshi-gateway-account'
+
+/** Services whose declarations must exist before the gate registers its routes. */
+export const inject = ['webServer', 'connection', 'connection.authentication', 'credentials', 'settings', 'agentDefaultModel']
+
+/**
+ * Validate the configuration supplied by the profile patch row.
+ * @param value - interpolated plugin config.
+ * @returns normalized deployment settings.
+ * @throws {HoshiGatewayError} when a setting cannot support the gate.
+ */
+export function resolveSettings(value) {
+  const body = typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}
+  const gatewayUrl = resolveGatewayUrl(typeof body.gatewayUrl === 'string'
+    ? body.gatewayUrl : 'http://127.0.0.1:8787')
+  const timeoutMs = typeof body.timeoutMs === 'number' && Number.isFinite(body.timeoutMs) && body.timeoutMs > 0
+    ? body.timeoutMs : 10000
+  const cookieName = typeof body.cookieName === 'string' && /^[A-Za-z][A-Za-z0-9_-]*$/u.test(body.cookieName)
+    ? body.cookieName : 'hoshi_session'
+  return { gatewayUrl, timeoutMs, cookieName }
+}
+
+/** Maximum accepted JSON body for the login route. */
+const MAX_BODY_BYTES = 1024
+/** Gateway paths owned by the gate. */
+const LOGIN_PATH = '/hoshi/login'
+const SESSION_PATH = '/hoshi/session'
+const LOGOUT_PATH = '/hoshi/logout'
+
+async function readJson(request) {
+  if (!String(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) return undefined
+  const chunks = []
+  let size = 0
+  for await (const chunk of request) {
+    size += chunk.length
+    if (size > MAX_BODY_BYTES) return undefined
+    chunks.push(chunk)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch {
+    return undefined
+  }
+}
+
+function sendJson(response, status, body, headers = {}) {
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    ...headers,
+  })
+  response.end(JSON.stringify(body))
+}
+
+function failureStatus(error) {
+  if (!(error instanceof HoshiGatewayError)) return 500
+  if (error.code === 'INVALID_CREDENTIALS') return 401
+  if (error.code === 'GATEWAY_UNAVAILABLE') return 502
+  if (error.code === 'INVALID_RESPONSE') return 502
+  return 500
+}
+
+/**
+ * Install the gateway gate, its HTTP routes and the fingerprint authentication provider.
+ * @param ctx - plugin context created by the profile patch row.
+ * @param config - validated deployment settings.
+ */
+export function apply(ctx, config) {
+  const settings = resolveSettings(config)
+  const gate = new SessionGate({ ctx, config: settings })
+  ctx.effect(() => {
+    void gate.restore().catch(error => { ctx.logger.warn('hoshi gateway: session restore failed', error) })
+    return () => { void gate.release() }
+  }, 'hoshi-gateway-account: session')
+  ctx['connection.authentication'].register({ authenticate: request => gate.authenticate(request) })
+
+  ctx.inject(['webServer'], (webCtx) => {
+    const secure = webCtx.webServer.protocol === 'https:'
+    const cookie = (value, age) => `${settings.cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${String(age)}${secure ? '; Secure' : ''}`
+
+    webCtx.on('webserver/request', async (request, response, next) => {
+      const url = new URL(request.url ?? '/', 'http://dsh.invalid')
+      if (url.pathname === '/' && !gate.signedIn) {
+        response.writeHead(302, { location: LOGIN_PATH, 'cache-control': 'no-store' }).end()
+        return
+      }
+      await next()
+    })
+
+    webCtx.effect(() => webCtx.webServer.register({
+      kind: 'exact',
+      path: LOGIN_PATH,
+      auth: request => request.method === 'POST' ? 'required' : 'anonymous',
+      async handler(request, response) {
+        if (request.method === 'GET' || request.method === 'HEAD') {
+          const html = loginPage('Hoshi Harness')
+          response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff' })
+          response.end(request.method === 'HEAD' ? undefined : html)
+          return
+        }
+        if (request.method !== 'POST') {
+          response.writeHead(405, { allow: 'GET, HEAD, POST' }).end()
+          return
+        }
+        const body = await readJson(request)
+        const credentials = parseLoginRequest(body)
+        if (credentials === undefined) {
+          sendJson(response, 400, { ok: false, message: 'Enter a username and password.' })
+          return
+        }
+        try {
+          const view = await gate.signIn(credentials.username, credentials.password)
+          sendJson(response, 200, { ok: true, ...view }, {
+            'set-cookie': cookie(gate.payload.fingerprint, Math.max(0, Math.floor((view.expiresAt - Date.now()) / 1000))),
+          })
+        } catch (error) {
+          sendJson(response, failureStatus(error), {
+            ok: false,
+            message: error instanceof HoshiGatewayError ? error.message : 'Sign-in failed. Please try again.',
+          })
+        }
+      },
+    }), 'hoshi-gateway-account: login')
+
+    webCtx.effect(() => webCtx.webServer.register({
+      kind: 'exact',
+      path: SESSION_PATH,
+      auth: 'required',
+      async handler(request, response) {
+        if (request.method !== 'GET' && request.method !== 'HEAD') {
+          response.writeHead(405, { allow: 'GET, HEAD' }).end()
+          return
+        }
+        await gate.verify()
+        const body = gate.view()
+        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+        response.end(request.method === 'HEAD' ? undefined : JSON.stringify(body))
+      },
+    }), 'hoshi-gateway-account: session route')
+
+    webCtx.effect(() => webCtx.webServer.register({
+      kind: 'exact',
+      path: LOGOUT_PATH,
+      auth: 'required',
+      async handler(request, response) {
+        if (request.method !== 'POST') {
+          response.writeHead(405, { allow: 'POST' }).end()
+          return
+        }
+        const confirmed = await gate.signOut()
+        sendJson(response, 200, { ok: true, confirmed }, { 'set-cookie': cookie('', 0) })
+      },
+    }), 'hoshi-gateway-account: logout')
+  })
+}

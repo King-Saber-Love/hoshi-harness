@@ -53,7 +53,9 @@ Embedded Platform documents use a persistent WebContentsView partition keyed by 
 
 Desktop Host Platform API requests and update-policy requests identify the installed client with the same Platform client headers: platform, client version, locale, timezone offset in seconds, and a bundle id that is intentionally empty. Account operations take the calling UI's identity per call; the account provider owns [API-only header configuration](../../packages/account/deepseek-account/README.md#use-this-package). Update policy additionally reports architecture, update channel, and bundled runtime version. The native account-state decoder accepts `no-response` sign-in failures and preserves the error code in the UI-safe projection.
 
-A server-expired account credential returns to Welcome when no official API key is configured; an available API key keeps the workspace open. Explicit sign-out follows the same rule. Both Welcome and the workspace display the localized expiry notice.
+A server-expired enterprise credential returns to Welcome. Both Welcome and the workspace display the localized expiry notice.
+
+The account menu at the workspace's lower left shows the current enterprise account name and offers Settings and Sign out. The Desktop main process performs Sign out through the Host's sign-out route; a confirmed revocation returns the application to Welcome, and an unconfirmed one leaves the workspace as it was. The menu copy follows the interface language.
 
 Desktop microphone access is restricted to audio requests from the primary `dsh-app://app` frame. macOS uses system microphone authorization, a packaged usage description, and `com.apple.security.device.audio-input` in the main application and Helper signatures.
 

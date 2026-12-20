@@ -1,0 +1,9 @@
+{
+  "name": "@deepseek-ai/hoshi-gateway-account",
+  "version": "0.3.0-rc.4",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js"
+  }
+}

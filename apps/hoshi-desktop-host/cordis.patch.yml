@@ -1,9 +1,22 @@
 # Official sidebar occupants and the home whale frame are omitted; the Hoshi client package below owns the brand seats.
 - id: ui-brand-official
   disabled: true
+# A single enterprise gateway gate replaces DeepSeek account and manual API-key onboarding.
+- id: deepseek-account
+  disabled: true
+- id: ui-settings-account
+  disabled: true
+- id: ui-account-notifications
+  disabled: true
 - insert:
     - id: remote-config
       name: '@deepseek-ai/dsh-remote-config'
       disabled: false
     - id: hoshi-brand-client
       name: ./brand/index.js
+    - id: hoshi-account-client
+      name: ./account-client/index.js
+    - id: hoshi-gateway-account
+      name: ./enterprise/index.js
+      config:
+        gatewayUrl: !!js "process.env.HOSHI_GATEWAY_URL ?? 'http://127.0.0.1:8787'"
