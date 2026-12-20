@@ -1,4 +1,9 @@
+# Official sidebar occupants and the home whale frame are omitted; the Hoshi client package below owns the brand seats.
+- id: ui-brand-official
+  disabled: true
 - insert:
     - id: remote-config
       name: '@deepseek-ai/dsh-remote-config'
       disabled: false
+    - id: hoshi-brand-client
+      name: ./brand/index.js

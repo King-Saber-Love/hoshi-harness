@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { prepareDevelopmentState } from '../scripts/development-state.ts'
+import { applyHoshiHomeDefaults, defaultHoshiAgentsHome, defaultHoshiHome } from '../src/paths.ts'
 
 const filesystem = vi.hoisted(() => ({ crossDevice: false, failCopy: false }))
 vi.mock('node:fs', async (importOriginal) => {
@@ -39,6 +40,17 @@ function write(path: string, text: string): void {
   mkdirSync(join(path, '..'), { recursive: true })
   writeFileSync(path, text)
 }
+
+it('fills blank Hoshi home variables without overriding explicit values', () => {
+  expect(defaultHoshiHome()).toBe(join(homedir(), '.hoshi'))
+  expect(defaultHoshiAgentsHome()).toBe(join(homedir(), '.hoshi-agents'))
+  expect(applyHoshiHomeDefaults({ DSH_HOME: '  ', DSH_AGENTS_HOME: '' })).toEqual({
+    DSH_HOME: defaultHoshiHome(), DSH_AGENTS_HOME: defaultHoshiAgentsHome(),
+  })
+  expect(applyHoshiHomeDefaults({ DSH_HOME: '/custom/home', DSH_AGENTS_HOME: '/custom/agents' })).toEqual({
+    DSH_HOME: '/custom/home', DSH_AGENTS_HOME: '/custom/agents',
+  })
+})
 
 it('uses the default home without local development state', () => {
   const { root, home, userData } = fixture()

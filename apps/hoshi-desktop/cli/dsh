@@ -12,7 +12,16 @@ while [ -L "$launcher" ]; do
 done
 resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/../../.." && pwd -P)
 case "$(uname -s)" in
-  Linux) executable="$resources/../deepseek-harness" ;;
-  *) executable="$resources/../MacOS/DeepSeek Harness" ;;
+  Linux) executable="$resources/../hoshi-harness" ;;
+  *) executable="$resources/../MacOS/Hoshi Harness" ;;
 esac
-ELECTRON_RUN_AS_NODE=1 exec "$executable" --expose-internals "$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"
+case "${DSH_HOME-}" in
+  *[![:space:]]*) ;;
+  *) DSH_HOME="${HOME:-$resources}/.hoshi" ;;
+esac
+case "${DSH_AGENTS_HOME-}" in
+  *[![:space:]]*) ;;
+  *) DSH_AGENTS_HOME="${HOME:-$resources}/.hoshi-agents" ;;
+esac
+export DSH_HOME DSH_AGENTS_HOME
+ELECTRON_RUN_AS_NODE=1 exec "$executable" --expose-internals "$resources/app.asar/dsh/node_modules/@deepseek-ai/hoshi-desktop-host/lib/cli.js" "$@"

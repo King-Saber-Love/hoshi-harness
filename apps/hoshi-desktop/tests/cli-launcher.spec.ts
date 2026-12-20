@@ -3,7 +3,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { prepareDesktopCli } from '../scripts/prepare-cli.ts'
@@ -36,19 +36,23 @@ function fixture() {
   writeFileSync(entry, [
     'const chunks = []',
     'for await (const chunk of process.stdin) chunks.push(chunk)',
-    "process.stdout.write(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), value: process.env.DSH_CLI_TEST_VALUE, nodeMode: process.env.ELECTRON_RUN_AS_NODE, input: Buffer.concat(chunks).toString('hex') }))",
+    "process.stdout.write(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), value: process.env.DSH_CLI_TEST_VALUE, nodeMode: process.env.ELECTRON_RUN_AS_NODE, home: process.env.DSH_HOME, agentsHome: process.env.DSH_AGENTS_HOME, input: Buffer.concat(chunks).toString('hex') }))",
     "process.stderr.write('separate stderr\\n')",
     'process.exitCode = 23',
     '',
   ].join('\n'))
   const command = join(cli, 'bin', platform === 'win32' ? 'dsh.cmd' : 'dsh')
-  function start(args: string[], executable = command) {
+  function start(args: string[], executable = command, overrides: NodeJS.ProcessEnv = {}) {
+    const environment: NodeJS.ProcessEnv = Object.fromEntries(
+      Object.entries({ ...process.env, ...overrides, DSH_CLI_TEST_VALUE: 'kept' })
+        .filter((entry): entry is [string, string] => entry[1] !== undefined),
+    )
     // cmd fixture inputs contain no metacharacters; POSIX cases exercise literal expansion characters separately.
     const child = platform === 'win32'
       ? spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `""${executable}" ${args.map(value => `"${value}"`).join(' ')}"`], {
-        cwd: root, env: { ...process.env, DSH_CLI_TEST_VALUE: 'kept' }, stdio: 'pipe', windowsVerbatimArguments: true,
+        cwd: root, env: environment, stdio: 'pipe', windowsVerbatimArguments: true,
       })
-      : spawn(executable, args, { cwd: root, env: { ...process.env, DSH_CLI_TEST_VALUE: 'kept' }, stdio: 'pipe' })
+      : spawn(executable, args, { cwd: root, env: environment, stdio: 'pipe' })
     children.push(child)
     const closed = new Promise<number | null>((resolve, reject) => {
       child.once('error', reject)
@@ -71,8 +75,30 @@ it('preserves common arguments, cwd, environment, binary input, stderr and exit 
   const input = Buffer.from([0, 1, 10, 255])
   run.child.stdin.end(input)
   expect(await run.closed, run.stderr()).toBe(23)
-  expect(JSON.parse(run.stdout())).toEqual({ args, cwd: f.root, value: 'kept', nodeMode: '1', input: input.toString('hex') })
+  const configuredHome = process.env.DSH_HOME?.trim() ? process.env.DSH_HOME : join(homedir(), '.hoshi')
+  const configuredAgentsHome = process.env.DSH_AGENTS_HOME?.trim() ? process.env.DSH_AGENTS_HOME : join(homedir(), '.hoshi-agents')
+  expect(JSON.parse(run.stdout())).toEqual({ args, cwd: f.root, value: 'kept', nodeMode: '1', input: input.toString('hex'),
+    home: configuredHome, agentsHome: configuredAgentsHome })
   expect(run.stderr()).toBe('separate stderr\n')
+})
+
+it('uses Hoshi home defaults for blank variables and preserves explicit overrides', async () => {
+  const f = fixture()
+  const defaults = f.start([], f.command, { DSH_HOME: '  ', DSH_AGENTS_HOME: undefined })
+  defaults.child.stdin.end()
+  expect(await defaults.closed, defaults.stderr()).toBe(23)
+  expect(JSON.parse(defaults.stdout())).toMatchObject({
+    home: join(homedir(), '.hoshi'),
+    agentsHome: join(homedir(), '.hoshi-agents'),
+  })
+
+  const explicit = f.start([], f.command, { DSH_HOME: join(f.root, 'explicit home'), DSH_AGENTS_HOME: join(f.root, 'explicit agents') })
+  explicit.child.stdin.end()
+  expect(await explicit.closed, explicit.stderr()).toBe(23)
+  expect(JSON.parse(explicit.stdout())).toMatchObject({
+    home: join(f.root, 'explicit home'),
+    agentsHome: join(f.root, 'explicit agents'),
+  })
 })
 
 it.skipIf(process.platform === 'win32')('resolves chained command symlinks without expanding argument contents', async () => {

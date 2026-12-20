@@ -1,7 +1,8 @@
 /** Harness home and persistent Electron browser data for unpackaged Desktop launches. */
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, renameSync, rmdirSync, rmSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import { defaultDshHome, DSH_HOME_ENV, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { DSH_HOME_ENV, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { defaultHoshiHome } from '../src/paths.ts'
 
 /** Development state locations selected for one launch. */
 export interface DevelopmentState {
@@ -94,7 +95,7 @@ function selectHome(local: string, home: string, userDataDirs: readonly string[]
 export function prepareDevelopmentState(
   appRoot: string,
   environment: NodeJS.ProcessEnv = process.env,
-  defaultHome: string = defaultDshHome(),
+  defaultHome: string = defaultHoshiHome(),
 ): DevelopmentState {
   const legacyRoot = join(appRoot, '.desktop-build', 'development')
   const select = (override: string | undefined, name: string): string => {
