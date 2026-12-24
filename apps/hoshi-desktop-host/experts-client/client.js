@@ -1,10 +1,11 @@
-/** Hoshi experts UI: sidebar card-grid catalog for managing server-side experts. */
+/** Hoshi experts and skills UI: one sidebar catalog with native segmented tabs. */
 window.__ModuleLoader__.load({
   id: '@deepseek-ai/hoshi-experts-client',
   factory(require) {
     const { createElement, useCallback, useEffect, useState } = require('react')
     const {
       Button, Input, Menu, Modal, Tag,
+      SegmentedTabs,
       IconPlusOutlineRegular, IconChevronDownOutlineRegular,
       IconEditOutlineRegular, IconTrashOutlineRegular,
       IconUsersOutlineRegular,
@@ -12,6 +13,7 @@ window.__ModuleLoader__.load({
     const LOCALE = 'hoshiExperts'
     const PANEL_ID = 'hoshi-experts'
     const EXPERT_PATH = '/api/hoshi-experts'
+    const SKILL_PATH = '/api/hoshi-skills'
     const CLEAR_EXPERT_ID = 'hoshi-clear-expert'
 
     /** Call the Host-owned expert proxy; the renderer never sees the gateway token. */
@@ -29,6 +31,21 @@ window.__ModuleLoader__.load({
       return body
     }
 
+    /** Call the Host-owned market skill proxy; the renderer never sees the Gateway token. */
+    async function skillApi(action, extra = {}) {
+      const response = await fetch(SKILL_PATH, {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action, ...extra }),
+      })
+      if (response.status === 204) return undefined
+      const body = await response.json().catch(() => undefined)
+      if (!response.ok) throw new Error(body?.message || `Skill request failed (${response.status})`)
+      return body
+    }
+
     const CATEGORIES = ['研发', '产品', '设计', '数据分析', '办公文档', '市场运营', '财务法务']
     const AVATAR_COLORS = [
       '#e5484d', '#f5a623', '#30a46c', '#0091ff', '#8e4ec6', '#12a594', '#e54666',
@@ -43,6 +60,8 @@ window.__ModuleLoader__.load({
 .hoshi-exp-title { margin: 0; font-size: 16px; font-weight: 500; line-height: 24px; }
 .hoshi-exp-intro { margin: 0; font-size: 14px; color: var(--dsw-alias-label-tertiary); line-height: 22px; }
 .hoshi-exp-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hoshi-assets-tabs { max-width: 960px; margin-bottom: 20px; }
+.hoshi-assets-panel { max-width: 960px; }
 .hoshi-exp-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .hoshi-exp-tab { appearance: none; border: 0; border-radius: var(--dsw-radius-md); padding: 5px 10px;
   font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; background: transparent;
@@ -69,15 +88,27 @@ window.__ModuleLoader__.load({
 .hoshi-exp-footSpacer { flex: 1; }
 .hoshi-exp-error { margin: 0; font-size: 12px; color: var(--dsw-alias-state-error-primary); }
 .hoshi-exp-form { display: flex; flex-direction: column; gap: 14px; }
-.hoshi-exp-field { display: flex; flex-direction: column; gap: 6px; }
-.hoshi-exp-field label { font-size: 12px; font-weight: 500; color: var(--dsw-alias-label-secondary); }
-.hoshi-exp-field > span { width: 100%; }
+.hoshi-exp-dialog { width: min(480px, 100%); }
+.hoshi-exp-modalFooter { justify-content: flex-end; }
+.hoshi-exp-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hoshi-exp-field label { font-size: 12px; font-weight: 500; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.hoshi-exp-field > span { width: 100%; box-sizing: border-box; }
+.hoshi-exp-input { display: flex; width: 100%; box-sizing: border-box; height: 32px; }
+.hoshi-exp-input input { font-size: 13px; }
 .hoshi-exp-field select, .hoshi-exp-field textarea {
-  font: inherit; font-size: 13px; padding: 7px 10px; border-radius: var(--dsw-radius-md);
+  font: inherit; font-size: 13px; padding: 6px 10px; border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-border-l4); background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary); box-sizing: border-box; width: 100%; }
-.hoshi-exp-field select { height: 32px; }
-.hoshi-exp-field textarea { resize: vertical; line-height: 1.5; }
+.hoshi-exp-field select { height: 32px; padding: 0 8px; }
+.hoshi-exp-field select:focus, .hoshi-exp-field textarea:focus { outline: none; border-color: var(--dsw-alias-state-business-primary); }
+.hoshi-exp-field textarea { resize: vertical; line-height: 20px; min-height: 96px; }
+.hoshi-exp-select { appearance: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; height: 32px; padding: 0 8px 0 10px; box-sizing: border-box; border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
+  font: inherit; font-size: 13px; line-height: 20px; text-align: left; cursor: pointer; }
+.hoshi-exp-select:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.hoshi-exp-select:focus-visible { outline: none; border-color: var(--dsw-alias-state-business-primary); }
+.hoshi-exp-selectIcon { display: inline-flex; flex: none; color: var(--dsw-alias-label-tertiary); }
 .hoshi-exp-control { display: inline-flex; }
 .hoshi-exp-trigger { appearance: none; display: inline-flex; align-items: center; gap: 4px;
   min-width: 0; max-width: 220px; height: 28px; padding: 0 4px 0 8px; border: none;
@@ -89,6 +120,24 @@ window.__ModuleLoader__.load({
 .hoshi-exp-trigger:disabled { color: var(--dsw-alias-label-dimmed); cursor: default; }
 .hoshi-exp-triggerIcon { display: inline-flex; flex: none; }
 .hoshi-exp-triggerLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hoshi-skill-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hoshi-skill-search { width: min(100%, 360px); box-sizing: border-box; }
+.hoshi-skill-grid { list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.hoshi-skill-card { border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill); display: flex; flex-direction: column; overflow: hidden; }
+.hoshi-skill-cardBody { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; flex: 1; }
+.hoshi-skill-cardHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hoshi-skill-name { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.hoshi-skill-meta { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+.hoshi-skill-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.hoshi-skill-badge { border-radius: var(--dsw-radius-sm); padding: 2px 6px; font-size: 11px;
+  color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-module-platform); }
+.hoshi-skill-action { display: flex; justify-content: flex-end; padding: 8px 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2); }
+.hoshi-skill-status { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+.hoshi-skill-empty { padding: 20px; border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-tertiary); font-size: 13px; }
 `
 
     /** The sidebar entry glyph; the sidebar owns the button, label, and selected state. */
@@ -204,6 +253,7 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const [tab, setTab] = useState('全部')
       const [editing, setEditing] = useState(undefined)
+      const [categoryOpen, setCategoryOpen] = useState(false)
       const [draft, setDraft] = useState({ name: '', category: '研发', description: '', persona: '', enabled: true })
 
       const refresh = useCallback(async () => {
@@ -268,8 +318,7 @@ window.__ModuleLoader__.load({
       const tabs = ['全部', ...CATEGORIES]
       const shown = tab === '全部' ? experts : experts.filter((item) => item.category === tab)
 
-      return createElement('div', { className: 'hoshi-exp-page' },
-        createElement('div', { className: 'hoshi-exp-section' },
+      return createElement('div', { className: 'hoshi-exp-section' },
           createElement('div', { className: 'hoshi-exp-head' },
             createElement('div', null,
               createElement('h2', { className: 'hoshi-exp-title' }, t('title')),
@@ -303,30 +352,206 @@ window.__ModuleLoader__.load({
             shown.length === 0 ? createElement('li', { className: 'hoshi-exp-intro' }, t('empty')) : null),
           createElement(Modal, {
             open: editing !== undefined,
-            onClose: () => setEditing(undefined),
+            onClose: () => { setCategoryOpen(false); setEditing(undefined) },
             title: editing === 'new' ? t('new') : t('edit'),
             closeLabel: t('cancel'),
-            footer: createElement('div', { className: 'hoshi-exp-toolbar' },
+            className: 'hoshi-exp-dialog',
+            footer: createElement('div', { className: 'hoshi-exp-toolbar hoshi-exp-modalFooter' },
               createElement(Button, { variant: 'primary', size: 'sm', onClick: () => void save() }, t('save')),
               createElement(Button, { variant: 'ghost', size: 'sm', onClick: () => setEditing(undefined) }, t('cancel'))),
           },
             createElement('div', { className: 'hoshi-exp-form' },
               createElement('div', { className: 'hoshi-exp-field' },
                 createElement('label', null, t('name')),
-                createElement(Input, { value: draft.name, onChange: (e) => setDraft({ ...draft, name: e.target.value }) })),
+                createElement(Input, { className: 'hoshi-exp-input', value: draft.name, onChange: (e) => setDraft({ ...draft, name: e.target.value }) })),
               createElement('div', { className: 'hoshi-exp-field' },
                 createElement('label', null, t('category')),
-                createElement('select', { value: draft.category, onChange: (e) => setDraft({ ...draft, category: e.target.value }) },
-                  CATEGORIES.map((name) => createElement('option', { key: name, value: name }, name)))),
+                createElement(Menu, {
+                  open: categoryOpen,
+                  items: CATEGORIES.map((name) => ({ id: name, label: name })),
+                  selectedId: draft.category,
+                  onSelect: (id) => {
+                    setDraft((current) => ({ ...current, category: id }))
+                    setCategoryOpen(false)
+                  },
+                  onClose: () => setCategoryOpen(false),
+                  portal: true,
+                  minWidthFromAnchor: true,
+                  anchor: createElement('button', {
+                    type: 'button',
+                    className: 'hoshi-exp-select',
+                    'aria-haspopup': 'listbox',
+                    'aria-expanded': categoryOpen,
+                    onClick: () => setCategoryOpen(!categoryOpen),
+                  },
+                    createElement('span', null, draft.category),
+                    createElement('span', { className: 'hoshi-exp-selectIcon', 'aria-hidden': true },
+                      createElement(IconChevronDownOutlineRegular, { size: 14 }))),
+                })),
               createElement('div', { className: 'hoshi-exp-field' },
                 createElement('label', null, t('description')),
-                createElement(Input, { value: draft.description, onChange: (e) => setDraft({ ...draft, description: e.target.value }) })),
+                createElement(Input, { className: 'hoshi-exp-input', value: draft.description, onChange: (e) => setDraft({ ...draft, description: e.target.value }) })),
               createElement('div', { className: 'hoshi-exp-field' },
                 createElement('label', null, t('persona')),
                 createElement('textarea', { rows: 8, value: draft.persona, onChange: (e) => setDraft({ ...draft, persona: e.target.value }) })),
             ),
         ),
-        ),
+      )
+    }
+
+    function SkillsSettings({ t }) {
+      const [tab, setTab] = useState('mine')
+      const [localSkills, setLocalSkills] = useState([])
+      const [marketSkills, setMarketSkills] = useState([])
+      const [syncStatus, setSyncStatus] = useState(undefined)
+      const [busySlug, setBusySlug] = useState('')
+      const [query, setQuery] = useState('')
+      const [error, setError] = useState('')
+
+      const refresh = useCallback(async () => {
+        try {
+          const body = await skillApi('view')
+          setLocalSkills(body?.localSkills ?? [])
+          setMarketSkills(body?.marketSkills ?? [])
+          setSyncStatus(body?.syncStatus)
+          setError(body?.marketError ?? '')
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : String(cause))
+        }
+      }, [])
+
+      useEffect(() => { void refresh() }, [refresh])
+
+      const install = async (slug) => {
+        setBusySlug(slug)
+        setError('')
+        try {
+          await skillApi('install', { slug })
+          await refresh()
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : String(cause))
+        } finally {
+          setBusySlug('')
+        }
+      }
+
+      const normalizedQuery = query.trim().toLocaleLowerCase()
+      const matches = (skill) => [skill.name, skill.description, skill.category, skill.slug]
+        .some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(normalizedQuery))
+      const localCards = localSkills.filter(matches).map(skill => {
+        const managed = marketSkills.find(item => item.slug === skill.managedSlug)
+        return createElement('li', { className: 'hoshi-skill-card', key: `${skill.source}:${skill.name}` },
+          createElement('div', { className: 'hoshi-skill-cardBody' },
+            createElement('div', { className: 'hoshi-skill-cardHead' },
+              createElement('span', { className: 'hoshi-skill-name' }, skill.name)),
+            createElement('p', { className: 'hoshi-exp-cardDesc' }, skill.description || t('noSkillDescription')),
+            createElement('span', { className: 'hoshi-skill-meta' },
+              managed?.installedVersion || skill.managedVersion
+                ? t('installedVersion', { version: managed?.installedVersion ?? skill.managedVersion })
+                : t('localSkill'))))
+      })
+      const marketCards = marketSkills.filter(matches).map(skill => {
+        const installed = skill.installedVersion === skill.version
+        const actionLabel = skill.installConflict ? t('skillConflict')
+          : busySlug === skill.slug ? t('working')
+          : skill.updateAvailable ? t('update')
+            : installed ? t('installed') : t('install')
+        return createElement('li', { className: 'hoshi-skill-card', key: skill.slug },
+          createElement('div', { className: 'hoshi-skill-cardBody' },
+            createElement('div', { className: 'hoshi-skill-cardHead' },
+              createElement('span', { className: 'hoshi-skill-name' }, skill.name),
+              createElement('span', { className: 'hoshi-skill-badge' }, skill.builtin ? t('builtinSkill') : t('marketSkill'))),
+            createElement('p', { className: 'hoshi-exp-cardDesc' }, skill.description || t('noSkillDescription')),
+            createElement('div', { className: 'hoshi-skill-badges' },
+              createElement('span', { className: 'hoshi-skill-badge' }, skill.category || t('uncategorized')),
+              createElement('span', { className: 'hoshi-skill-badge' }, `v${skill.version}`),
+              skill.installedVersion ? createElement('span', { className: 'hoshi-skill-badge' },
+                t('installedVersion', { version: skill.installedVersion })) : null)),
+          skill.installConflict ? createElement('p', { className: 'hoshi-exp-error' }, t('skillConflictDescription')) : null,
+          createElement('div', { className: 'hoshi-skill-action' },
+            createElement(Button, {
+              variant: installed && !skill.updateAvailable ? 'ghost' : 'primary',
+              size: 'sm',
+              disabled: busySlug !== '' || skill.installConflict || (installed && !skill.updateAvailable),
+              onClick: () => void install(skill.slug),
+            }, actionLabel)))
+      })
+      const items = [
+        { value: 'mine', label: t('mySkills'), id: 'hoshi-skills-tab-mine', panelId: 'hoshi-skills-panel-mine' },
+        { value: 'market', label: t('skillMarket'), id: 'hoshi-skills-tab-market', panelId: 'hoshi-skills-panel-market' },
+      ]
+      const activeItem = items.find(item => item.value === tab) ?? items[0]
+
+      return createElement('div', { className: 'hoshi-exp-section' },
+        createElement('div', { className: 'hoshi-exp-head' },
+          createElement('div', null,
+            createElement('h2', { className: 'hoshi-exp-title' }, t('skillsTitle')),
+            createElement('p', { className: 'hoshi-exp-intro' }, t('skillsIntro')))),
+        error ? createElement('p', { className: 'hoshi-exp-error', role: 'alert' }, error) : null,
+        syncStatus?.errors?.map((item, index) => createElement('p', {
+          className: 'hoshi-exp-error', role: 'status', key: `${item.slug ?? 'catalog'}:${index}`,
+        }, item.slug ? `${item.slug}: ${item.message}` : item.message)),
+        createElement(SegmentedTabs, {
+          items,
+          value: tab,
+          onChange: setTab,
+          label: t('skillViews'),
+          size: 'sm',
+        }),
+        createElement('div', { className: 'hoshi-skill-toolbar' },
+          createElement(Input, {
+            className: 'hoshi-skill-search',
+            value: query,
+            onChange: event => setQuery(event.target.value),
+            placeholder: t('searchSkills'),
+            'aria-label': t('searchSkills'),
+          })),
+        createElement('section', {
+          id: activeItem.panelId,
+          role: 'tabpanel',
+          'aria-labelledby': activeItem.id,
+          tabIndex: 0,
+        }, activeItem.value === 'mine'
+          ? localCards.length > 0
+            ? createElement('ul', { className: 'hoshi-skill-grid' }, localCards)
+            : createElement('div', { className: 'hoshi-skill-empty' }, t('noLocalSkills'))
+          : marketCards.length > 0
+            ? createElement('ul', { className: 'hoshi-skill-grid' }, marketCards)
+            : createElement('div', { className: 'hoshi-skill-empty' }, t('noMarketSkills'))))
+    }
+
+    function AssetsPage({ t }) {
+      const [activeTab, setActiveTab] = useState('experts')
+      const items = [
+        { value: 'experts', label: t('expertsTab'), id: 'hoshi-assets-tab-experts', panelId: 'hoshi-assets-panel-experts' },
+        { value: 'skills', label: t('skillsTab'), id: 'hoshi-assets-tab-skills', panelId: 'hoshi-assets-panel-skills' },
+        { value: 'connectors', label: t('connectorsTab'), id: 'hoshi-assets-tab-connectors', panelId: 'hoshi-assets-panel-connectors' },
+      ]
+      const activeItem = items.find((item) => item.value === activeTab) ?? items[0]
+      return createElement('div', { className: 'hoshi-exp-page' },
+        createElement(SegmentedTabs, {
+          items,
+          value: activeTab,
+          onChange: setActiveTab,
+          label: t('assetTabs'),
+          size: 'sm',
+          className: 'hoshi-assets-tabs',
+        }),
+        createElement('section', {
+          id: activeItem.panelId,
+          role: 'tabpanel',
+          'aria-labelledby': activeItem.id,
+          tabIndex: 0,
+          className: 'hoshi-assets-panel',
+        }, activeTab === 'experts'
+          ? createElement(ExpertSettings, { t })
+          : activeTab === 'skills'
+            ? createElement(SkillsSettings, { t })
+            : createElement('div', { className: 'hoshi-exp-section' },
+              createElement('div', { className: 'hoshi-exp-head' },
+                createElement('div', null,
+                  createElement('h2', { className: 'hoshi-exp-title' }, t('connectorsTitle')),
+                  createElement('p', { className: 'hoshi-exp-intro' }, t('connectorsIntro')))))),
       )
     }
 
@@ -351,7 +576,21 @@ window.__ModuleLoader__.load({
         }, 'hoshi-experts-client: styles')
         ctx.effect(() => ctx.locale.register(LOCALE, {
           en: {
-            panel: 'Experts', title: 'Experts', intro: 'Reusable personas available in your conversations.',
+            panel: 'Experts & capabilities', assetTabs: 'Experts, skills, and connectors',
+            expertsTab: 'Experts', skillsTab: 'Skills', connectorsTab: 'Connectors',
+            skillsTitle: 'Skills', skillsIntro: 'Manage user skills and install skills from your market.',
+            mySkills: 'My skills', skillMarket: 'market', skillViews: 'Skill views',
+            searchSkills: 'Search skills',
+            noLocalSkills: 'No user-level skills found. Workspace skills are intentionally not listed here.',
+            noMarketSkills: 'No skills are currently available in the market.',
+            noSkillDescription: 'No description provided.', localSkill: 'Installed locally',
+            installedVersion: 'Installed v{version}', builtinSkill: 'Built-in', marketSkill: 'Market',
+            uncategorized: 'Uncategorized', install: 'Install', update: 'Update',
+            installed: 'Installed', working: 'Working…',
+            skillConflict: 'Local conflict',
+            skillConflictDescription: 'A same-name local skill or inconsistent local/market version needs attention; files were not overwritten.',
+            connectorsTitle: 'Connectors', connectorsIntro: 'Connector management is not available yet.',
+            title: 'Experts', intro: 'Reusable personas available in your conversations.',
             all: 'All', new: 'New expert', name: 'Name',
             category: 'Category', description: 'Description',
             system: 'System', personal: 'Personal', persona: 'Persona prompt',
@@ -363,7 +602,21 @@ window.__ModuleLoader__.load({
             clearSelection: 'Cancel expert selection',
           },
           zh: {
-            panel: '专家', title: '专家', intro: '可在对话中复用的人物角色，按领域分类管理。',
+            panel: '专家与能力', assetTabs: '专家与能力',
+            expertsTab: '专家', skillsTab: '技能', connectorsTab: '连接器',
+            skillsTitle: '技能', skillsIntro: '管理用户技能，并从技能市场安装。',
+            mySkills: '我的技能', skillMarket: '技能市场', skillViews: '技能视图',
+            searchSkills: '搜索技能',
+            noLocalSkills: '未发现用户级技能。',
+            noMarketSkills: '技能市场暂时没有可用技能。',
+            noSkillDescription: '暂无描述。', localSkill: '本机技能',
+            installedVersion: '已安装 v{version}', builtinSkill: '内置', marketSkill: '市场',
+            uncategorized: '未分类', install: '安装', update: '更新',
+            installed: '已安装', working: '处理中…',
+            skillConflict: '本机冲突',
+            skillConflictDescription: '发现同名本机技能或本地/市场版本冲突，未覆盖现有文件。',
+            connectorsTitle: '连接器', connectorsIntro: '连接器管理尚未开放。',
+            title: '专家', intro: '可在对话中复用的人物角色，按领域分类管理。',
             all: '全部', new: '新建专家', name: '名称',
             category: '领域', description: '描述',
             system: '系统', personal: '个人', persona: '人设提示词',
@@ -376,7 +629,7 @@ window.__ModuleLoader__.load({
           },
         }), 'hoshi-experts-client: dictionaries')
         ctx.slots.inject('main', () =>
-          ctx.slots.register({ name: 'main', key: PANEL_ID, locale: LOCALE }, ExpertSettings))
+          ctx.slots.register({ name: 'main', key: PANEL_ID, locale: LOCALE }, AssetsPage))
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register({
             name: 'sidebar.panellist',

@@ -33,6 +33,7 @@ interface LoadedBundle {
   inject: string[]
   apply: (ctx: ClientContext) => void
   fetchMock: ReturnType<typeof vi.fn>
+  segmentedTabs: UiComponent
 }
 
 interface UiElement {
@@ -62,12 +63,14 @@ function loadBundle(stateValues: unknown[] = []): LoadedBundle {
       return [index < stateValues.length ? stateValues[index] : initial, vi.fn()]
     },
   }
+  const segmentedTabs: UiComponent = () => null
   const primitives = {
     Button: () => null,
     Input: () => null,
     Menu: () => null,
     Modal: () => null,
     Tag: () => null,
+    SegmentedTabs: segmentedTabs,
     IconPlusOutlineRegular: () => null,
     IconChevronDownOutlineRegular: () => null,
     IconEditOutlineRegular: () => null,
@@ -85,7 +88,7 @@ function loadBundle(stateValues: unknown[] = []): LoadedBundle {
     if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return primitives
     throw new Error(`unexpected require ${name}`)
   })
-  return { ...module, id: loaded!.id, fetchMock }
+  return { ...module, id: loaded!.id, fetchMock, segmentedTabs }
 }
 
 function clientContext() {
@@ -201,7 +204,53 @@ describe('experts client bundle', () => {
     expect(panel.id).toBe('hoshi-experts')
     expect(main.key).toBe(panel.id)
     expect(typeof panel.label).toBe('function')
+    expect(registrations.filter(item => item.name === 'sidebar.panellist')).toHaveLength(1)
+    expect(registrations.filter(item => item.name === 'main')).toHaveLength(1)
     expect(effects.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('uses the official segmented tabs for the three sections and keeps experts as the first panel', () => {
+    const bundle = loadBundle()
+    const { ctx, effects, registrations } = clientContext()
+    bundle.apply(ctx)
+    for (const effect of effects) effect(ctx)
+
+    const page = asComponent(registrations.find(item => item.name === 'main')!.component)
+    const rendered = asElement(page({ t: (key: string) => key }))
+    const tabs = childElement(rendered, 0)
+    const panel = childElement(rendered, 1)
+
+    expect(tabs.type).toBe(bundle.segmentedTabs)
+    expect(tabs.props.items).toMatchObject([
+      { value: 'experts', label: 'expertsTab', panelId: 'hoshi-assets-panel-experts' },
+      { value: 'skills', label: 'skillsTab', panelId: 'hoshi-assets-panel-skills' },
+      { value: 'connectors', label: 'connectorsTab', panelId: 'hoshi-assets-panel-connectors' },
+    ])
+    expect(panel.props).toMatchObject({
+      id: 'hoshi-assets-panel-experts',
+      role: 'tabpanel',
+      'aria-labelledby': 'hoshi-assets-tab-experts',
+    })
+  })
+
+  it('renders the selected skills section with user and Gateway market views', () => {
+    const bundle = loadBundle(['skills'])
+    const { ctx, effects, registrations } = clientContext()
+    bundle.apply(ctx)
+    for (const effect of effects) effect(ctx)
+
+    const page = asComponent(registrations.find(item => item.name === 'main')!.component)
+    const rendered = asElement(page({ t: (key: string) => key }))
+    const tabs = childElement(rendered, 0)
+    const panel = childElement(rendered, 1)
+
+    expect(tabs.props.value).toBe('skills')
+    expect(panel.props.id).toBe('hoshi-assets-panel-skills')
+    const skillsSettings = childElement(panel, 0)
+    if (typeof skillsSettings.type !== 'function') throw new Error('Expected the skills view component')
+    const skillsView = asElement((skillsSettings.type as UiComponent)({ t: (key: string) => key }))
+    expect(skillsView.props.className).toBe('hoshi-exp-section')
+    expect(bundle.fetchMock).not.toHaveBeenCalled()
   })
 
   it('keeps experts out of the + menu and registers the composer control', () => {
@@ -286,7 +335,7 @@ describe('experts client bundle', () => {
       persona: 'You are a product advisor.',
       enabled: true,
     }
-    const bundle = loadBundle([[], '', '全部', 'new', draft])
+    const bundle = loadBundle(['experts', [], '', '全部', 'new', false, draft])
     const { ctx, effects, registrations } = clientContext()
     bundle.apply(ctx)
     for (const effect of effects) effect(ctx)
@@ -297,7 +346,10 @@ describe('experts client bundle', () => {
     })
 
     const page = asComponent(registrations.find(item => item.name === 'main')!.component)
-    const rendered = page({ t: (key: string) => key })
+    const shell = asElement(page({ t: (key: string) => key }))
+    const panel = childElement(shell, 1)
+    const expertSettings = asComponent(childElement(panel, 0).type)
+    const rendered = expertSettings({ t: (key: string) => key })
     const saveButton = findSave(rendered)
     if (!saveButton) throw new Error('Could not find save button')
     invokeClickHandler(saveButton, 'onClick')

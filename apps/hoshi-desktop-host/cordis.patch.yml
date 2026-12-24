@@ -22,3 +22,7 @@
       name: ./enterprise/index.js
       config:
         gatewayUrl: !!js "process.env.HOSHI_GATEWAY_URL ?? 'http://127.0.0.1:8787'"
+
+# The Hoshi skill manager lists user-level skills from the Host registry.
+- id: skill-filesystem
+  disabled: false

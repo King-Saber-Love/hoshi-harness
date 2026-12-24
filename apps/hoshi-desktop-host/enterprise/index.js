@@ -9,6 +9,9 @@ import {
   createExpertClient, createExpertBinder, createExpertBindingStore,
   handleExpertRequest,
 } from './experts.js'
+import {
+  createMarketSkillClient, createMarketSkillManager, handleMarketSkillRequest,
+} from './skills.js'
 
 /** Stable plugin name used by the profile patch row. */
 export const name = 'hoshi-gateway-account'
@@ -16,6 +19,7 @@ export const name = 'hoshi-gateway-account'
 /** Services whose declarations must exist before the gate registers its routes. */
 export const inject = [
   'webServer', 'connection', 'connection.authentication', 'credentials', 'settings', 'agentDefaultModel',
+  'skills',
 ]
 
 /**
@@ -94,6 +98,22 @@ export function apply(ctx, config) {
   const bindingStore = createExpertBindingStore(join(dataHome, 'expert-session-bindings.json'))
   const binder = createExpertBinder({ ctx, expertClient, bindingStore })
   binder.start()
+  const marketSkillClient = createMarketSkillClient({
+    gatewayUrl: settings.gatewayUrl,
+    tokenOf: () => gate.payload?.token,
+    request: fetch,
+    timeoutMs: settings.timeoutMs,
+  })
+  const marketSkills = createMarketSkillManager({ ctx, client: marketSkillClient, dshHome: dataHome })
+  let syncingSkills = false
+  const syncSkillsInBackground = () => {
+    if (syncingSkills) return
+    syncingSkills = true
+    void marketSkills.reconcile()
+      .catch(error => { ctx.logger.warn('hoshi skill: background sync failed', error) })
+      .finally(() => { syncingSkills = false })
+  }
+  const SKILL_SYNC_INTERVAL_MS = 30 * 60 * 1000
   const gate = new SessionGate({ ctx, config: settings, onRelease: () => binder.release() })
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/hoshi-experts',
@@ -101,9 +121,24 @@ export function apply(ctx, config) {
     requestBody: 'buffered',
     fetch: request => handleExpertRequest(expertClient, binder, request),
   }), 'hoshi-gateway-account: experts')
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/hoshi-skills',
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: request => handleMarketSkillRequest(marketSkills, request),
+  }), 'hoshi-gateway-account: skills')
   ctx.effect(() => {
-    void gate.restore().catch(error => { ctx.logger.warn('hoshi gateway: session restore failed', error) })
-    return () => { void gate.release() }
+    void gate.restore().then(() => {
+      if (gate.signedIn) syncSkillsInBackground()
+    }).catch(error => { ctx.logger.warn('hoshi gateway: session restore failed', error) })
+    const timer = setInterval(() => {
+      if (gate.signedIn) syncSkillsInBackground()
+    }, SKILL_SYNC_INTERVAL_MS)
+    timer.unref?.()
+    return () => {
+      clearInterval(timer)
+      void gate.release()
+    }
   }, 'hoshi-gateway-account: session')
   ctx['connection.authentication'].register({ authenticate: request => gate.authenticate(request) })
 
@@ -144,6 +179,7 @@ export function apply(ctx, config) {
         }
         try {
           const view = await gate.signIn(credentials.username, credentials.password)
+          syncSkillsInBackground()
           sendJson(response, 200, { ok: true, ...view }, {
             'set-cookie': cookie(gate.payload.fingerprint, Math.max(0, Math.floor((view.expiresAt - Date.now()) / 1000))),
           })
