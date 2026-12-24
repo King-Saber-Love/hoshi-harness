@@ -12,6 +12,9 @@ import {
 import {
   createMarketSkillClient, createMarketSkillManager, handleMarketSkillRequest,
 } from './skills.js'
+import {
+  createMarketConnectorClient, createMarketConnectorManager, handleMarketConnectorRequest,
+} from './connectors.js'
 
 /** Stable plugin name used by the profile patch row. */
 export const name = 'hoshi-gateway-account'
@@ -114,6 +117,25 @@ export function apply(ctx, config) {
       .finally(() => { syncingSkills = false })
   }
   const SKILL_SYNC_INTERVAL_MS = 30 * 60 * 1000
+  const marketConnectorClient = createMarketConnectorClient({
+    gatewayUrl: settings.gatewayUrl,
+    tokenOf: () => gate.payload?.token,
+    request: fetch,
+    timeoutMs: settings.timeoutMs,
+  })
+  const marketConnectors = createMarketConnectorManager({ ctx, client: marketConnectorClient })
+  let syncingConnectors = false
+  const syncConnectorsInBackground = () => {
+    if (syncingConnectors) return
+    syncingConnectors = true
+    void marketConnectors.reconcile()
+      .catch(error => { ctx.logger.warn('hoshi connector: background sync failed', error) })
+      .finally(() => { syncingConnectors = false })
+  }
+  const syncBackgroundServices = () => {
+    syncSkillsInBackground()
+    syncConnectorsInBackground()
+  }
   const gate = new SessionGate({ ctx, config: settings, onRelease: () => binder.release() })
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/hoshi-experts',
@@ -127,12 +149,18 @@ export function apply(ctx, config) {
     requestBody: 'buffered',
     fetch: request => handleMarketSkillRequest(marketSkills, request),
   }), 'hoshi-gateway-account: skills')
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/hoshi-connectors',
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: request => handleMarketConnectorRequest(marketConnectors, request),
+  }), 'hoshi-gateway-account: connectors')
   ctx.effect(() => {
     void gate.restore().then(() => {
-      if (gate.signedIn) syncSkillsInBackground()
+      if (gate.signedIn) syncBackgroundServices()
     }).catch(error => { ctx.logger.warn('hoshi gateway: session restore failed', error) })
     const timer = setInterval(() => {
-      if (gate.signedIn) syncSkillsInBackground()
+      if (gate.signedIn) syncBackgroundServices()
     }, SKILL_SYNC_INTERVAL_MS)
     timer.unref?.()
     return () => {
@@ -179,7 +207,7 @@ export function apply(ctx, config) {
         }
         try {
           const view = await gate.signIn(credentials.username, credentials.password)
-          syncSkillsInBackground()
+          syncBackgroundServices()
           sendJson(response, 200, { ok: true, ...view }, {
             'set-cookie': cookie(gate.payload.fingerprint, Math.max(0, Math.floor((view.expiresAt - Date.now()) / 1000))),
           })
