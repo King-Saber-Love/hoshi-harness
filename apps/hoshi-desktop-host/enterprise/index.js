@@ -1,15 +1,22 @@
 /** Single enterprise gateway sign-in gate for the Desktop Host. */
+import { join } from 'node:path'
 import { resolveGatewayUrl } from './gateway.js'
 import { parseLoginRequest } from './protocol.js'
 import { loginPage } from './login-page.js'
 import { HoshiGatewayError } from './errors.js'
 import { SessionGate } from './session.js'
+import {
+  createExpertClient, createExpertBinder, createExpertBindingStore,
+  handleExpertRequest,
+} from './experts.js'
 
 /** Stable plugin name used by the profile patch row. */
 export const name = 'hoshi-gateway-account'
 
 /** Services whose declarations must exist before the gate registers its routes. */
-export const inject = ['webServer', 'connection', 'connection.authentication', 'credentials', 'settings', 'agentDefaultModel']
+export const inject = [
+  'webServer', 'connection', 'connection.authentication', 'credentials', 'settings', 'agentDefaultModel',
+]
 
 /**
  * Validate the configuration supplied by the profile patch row.
@@ -76,7 +83,24 @@ function failureStatus(error) {
  */
 export function apply(ctx, config) {
   const settings = resolveSettings(config)
-  const gate = new SessionGate({ ctx, config: settings })
+  const expertClient = createExpertClient({
+    gatewayUrl: settings.gatewayUrl,
+    tokenOf: () => gate.payload?.token,
+    request: fetch,
+    timeoutMs: settings.timeoutMs,
+  })
+  const dataHome = process.env.DSH_HOME?.trim()
+  if (!dataHome) throw new Error('hoshi gateway: DSH_HOME is required for persistent expert bindings')
+  const bindingStore = createExpertBindingStore(join(dataHome, 'expert-session-bindings.json'))
+  const binder = createExpertBinder({ ctx, expertClient, bindingStore })
+  binder.start()
+  const gate = new SessionGate({ ctx, config: settings, onRelease: () => binder.release() })
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/hoshi-experts',
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: request => handleExpertRequest(expertClient, binder, request),
+  }), 'hoshi-gateway-account: experts')
   ctx.effect(() => {
     void gate.restore().catch(error => { ctx.logger.warn('hoshi gateway: session restore failed', error) })
     return () => { void gate.release() }

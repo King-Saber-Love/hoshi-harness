@@ -17,6 +17,7 @@
     "lib/cli.js",
     "cordis.patch.yml",
     "account-client",
+    "experts-client",
     "brand",
     "enterprise"
   ],

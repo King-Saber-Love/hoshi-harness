@@ -61,10 +61,11 @@ export class SessionGate {
   /**
    * @param options - Host context, validated configuration, and injected HTTP client.
    */
-  constructor({ ctx, config, request = fetch }) {
+  constructor({ ctx, config, request = fetch, onRelease }) {
     this.ctx = ctx
     this.config = config
     this.request = request
+    this.onRelease = onRelease
     this.payload = undefined
     this.peer = undefined
     this.plan = undefined
@@ -196,6 +197,7 @@ export class SessionGate {
     this.peer = undefined
     if (peer !== undefined) await peer.dispose()
     this.verifiedAt = 0
+    if (this.onRelease !== undefined) await this.onRelease()
   }
 
   async clear() {
