@@ -1,6 +1,6 @@
 /** Host-only enterprise session state, credential record and Peer admission. */
 import { createHash } from 'node:crypto'
-import { identity, login, revoke } from './gateway.js'
+import { identity, login, plugins, revoke } from './gateway.js'
 import { parseSessionPayload } from './protocol.js'
 import { providerPlan, registerPlan, withdrawPlan } from './providers.js'
 import { HoshiGatewayError } from './errors.js'
@@ -10,6 +10,7 @@ export const SESSION_KEY = 'hoshi-gateway-account/session'
 
 /** Interval between gateway identity checks while a session is in use. */
 const VERIFY_INTERVAL_MS = 30_000
+const MAX_GATEWAY_FAILURES = 2
 
 /**
  * Derive the browser cookie fingerprint from the Host-only bearer token.
@@ -34,6 +35,7 @@ export function sessionPayload(result) {
     user: { id: result.user.id, username: result.user.username, displayName: result.user.displayName },
     providers: result.providers,
     plugins: result.plugins,
+    pluginPolicy: result.pluginPolicy,
   }
 }
 
@@ -71,6 +73,7 @@ export class SessionGate {
     this.plan = undefined
     this.previousSelection = undefined
     this.verifiedAt = 0
+    this.gatewayFailures = 0
   }
 
   /** @returns whether a live enterprise session is held. */
@@ -136,15 +139,36 @@ export class SessionGate {
         await this.clear()
         return false
       }
+      this.gatewayFailures = 0
       return true
     } catch (error) {
       if (error instanceof HoshiGatewayError && error.code === 'NOT_SIGNED_IN') {
         await this.clear()
         return false
       }
+      if (error instanceof HoshiGatewayError && error.code === 'GATEWAY_UNAVAILABLE') {
+        this.gatewayFailures += 1
+        this.ctx.logger.warn(`hoshi gateway: identity check unavailable (${this.gatewayFailures}/${MAX_GATEWAY_FAILURES})`, error)
+        if (this.gatewayFailures >= MAX_GATEWAY_FAILURES) {
+          await this.clear()
+          return false
+        }
+        return true
+      }
       this.ctx.logger.warn('hoshi gateway: identity check failed', error)
       return true
     }
+  }
+
+  async refreshPlugins() {
+    if (!this.signedIn) return false
+    const current = await plugins(this.config.gatewayUrl, this.payload.token, this.request, this.config.timeoutMs)
+    const same = JSON.stringify(this.payload.plugins) === JSON.stringify(current.plugins)
+      && JSON.stringify(this.payload.pluginPolicy) === JSON.stringify(current.pluginPolicy)
+    if (same) return true
+    this.payload = { ...this.payload, plugins: current.plugins, pluginPolicy: current.pluginPolicy }
+    await this.ctx.credentials.modifyRecord(SESSION_KEY, async () => ({ kind: 'grant', payload: this.payload }))
+    return true
   }
 
   /**
@@ -197,6 +221,7 @@ export class SessionGate {
     this.peer = undefined
     if (peer !== undefined) await peer.dispose()
     this.verifiedAt = 0
+    this.gatewayFailures = 0
     if (this.onRelease !== undefined) await this.onRelease()
   }
 

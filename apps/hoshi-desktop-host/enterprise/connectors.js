@@ -1,5 +1,6 @@
 /** Enterprise connector catalog transport and profile bundle management through the Host plugin manager. */
 import { HoshiGatewayError } from './errors.js'
+import { createManagedBundlePolicy } from './managed-bundle-policy.js'
 
 const POLICIES = new Set(['optional', 'required', 'blocked'])
 const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u
@@ -95,14 +96,10 @@ function changeSummary(result) {
 
 /** Manage enterprise connector bundles in the profile through the Host plugin manager. */
 export function createMarketConnectorManager({ ctx, client }) {
-  let mutationTail = Promise.resolve()
   let syncStatus
+  const policy = createManagedBundlePolicy({ requiredCode: 'CONNECTOR_REQUIRED', blockedCode: 'CONNECTOR_BLOCKED' })
 
-  function serialize(operation) {
-    const next = mutationTail.catch(() => {}).then(operation)
-    mutationTail = next
-    return next
-  }
+  const serialize = operation => policy.serialize(operation)
 
   function pluginManager() {
     const manager = typeof ctx.get === 'function' ? ctx.get('pluginManager') : ctx.pluginManager
@@ -216,9 +213,7 @@ export function createMarketConnectorManager({ ctx, client }) {
     const requested = validateSlug(slug)
     return serialize(async () => {
       const connector = await findConnector(requested)
-      if (connector.policy === 'blocked' && enabled) {
-        throw failure(`Connector "${connector.slug}" is blocked by enterprise policy`, 'CONNECTOR_BLOCKED')
-      }
+      policy.assertCanSetEnabled(connector, enabled)
       const manager = pluginManager()
       const change = changeSummary(await manager.setBundleEnabled(connector.packageName, enabled === true))
       const after = await bundlesFor([connector])
@@ -238,9 +233,7 @@ export function createMarketConnectorManager({ ctx, client }) {
     const requested = validateSlug(slug)
     return serialize(async () => {
       const connector = await findConnector(requested)
-      if (connector.policy === 'required') {
-        throw failure(`Connector "${connector.slug}" is required by enterprise policy`, 'CONNECTOR_REQUIRED')
-      }
+      policy.assertCanUninstall(connector)
       const manager = pluginManager()
       const before = await bundlesFor([connector])
       const existing = before.get(connector.packageName)
@@ -274,6 +267,10 @@ export function createMarketConnectorManager({ ctx, client }) {
             if (connector.policy === 'required' && bundle?.installed !== true) {
               const change = await manager.installBundle(installSpec(connector))
               if (change?.application === 'failed') throw failure('Connector installation failed', 'CONNECTOR_INSTALL_FAILED')
+              results.installed.push(connector.slug)
+            } else if (connector.policy === 'required' && bundle?.enabled !== true) {
+              const change = await manager.setBundleEnabled(connector.packageName, true)
+              if (change?.application === 'failed') throw failure('Required connector could not be enabled', 'CONNECTOR_INSTALL_FAILED')
               results.installed.push(connector.slug)
             } else if (connector.policy === 'blocked' && bundle?.installed === true && bundle.enabled) {
               const change = await manager.setBundleEnabled(connector.packageName, false)

@@ -15,6 +15,7 @@ import {
 import {
   createMarketConnectorClient, createMarketConnectorManager, handleMarketConnectorRequest,
 } from './connectors.js'
+import { createGatewayPluginManager } from './plugins.js'
 
 /** Stable plugin name used by the profile patch row. */
 export const name = 'hoshi-gateway-account'
@@ -135,8 +136,10 @@ export function apply(ctx, config) {
   const syncBackgroundServices = () => {
     syncSkillsInBackground()
     syncConnectorsInBackground()
+    void gatewayPlugins.reconcile().catch(error => { ctx.logger.warn('hoshi plugin: background sync failed', error) })
   }
   const gate = new SessionGate({ ctx, config: settings, onRelease: () => binder.release() })
+  const gatewayPlugins = createGatewayPluginManager({ ctx, gate })
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/hoshi-experts',
     methods: ['POST'],
@@ -155,6 +158,26 @@ export function apply(ctx, config) {
     requestBody: 'buffered',
     fetch: request => handleMarketConnectorRequest(marketConnectors, request),
   }), 'hoshi-gateway-account: connectors')
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/hoshi-plugins',
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: async request => {
+      let body
+      try { body = await request.json() } catch { return Response.json({ error: 'invalid_request', message: 'Body must be JSON' }, { status: 400 }) }
+      try {
+        await gate.refreshPlugins()
+        if (body?.action === 'view') return Response.json(await gatewayPlugins.view())
+        if (body?.action === 'install' && typeof body.name === 'string') return Response.json({ change: await gatewayPlugins.install(body.name) })
+        if (body?.action === 'uninstall' && typeof body.name === 'string') return Response.json({ change: await gatewayPlugins.uninstall(body.name) })
+        return Response.json({ error: 'invalid_request', message: 'Unknown plugin action' }, { status: 400 })
+      } catch (error) {
+        const code = error?.code ?? 'PLUGIN_OPERATION_FAILED'
+        const status = code === 'PLUGIN_NOT_FOUND' ? 404 : code === 'PLUGIN_REQUIRED' ? 409 : 502
+        return Response.json({ error: code, message: error instanceof Error ? error.message : String(error) }, { status })
+      }
+    },
+  }), 'hoshi-gateway-account: plugins')
   ctx.effect(() => {
     void gate.restore().then(() => {
       if (gate.signedIn) syncBackgroundServices()

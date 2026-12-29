@@ -113,6 +113,10 @@ describe('gateway client contract', () => {
     expect(parseLoginResponse({ ...loginBody(), tokenType: 'Basic' })).toBeUndefined()
     expect(parseLoginResponse({ ...loginBody(), user: { ...loginBody().user, active: false } })).toBeDefined()
     expect(parseLoginResponse(loginBody())?.providers[0]!.keys[0]!.apiKey).toBe('sk-company')
+    const legacyLogin = parseLoginResponse({ ...loginBody(), plugins: [{
+      id: 'plugin_1', name: 'example', version: '1.0.0', description: '', githubUrl: '', manifestUrl: 'https://example.com/plugin.json', checksum: '', enabled: true,
+    }] })
+    expect(legacyLogin?.pluginPolicy.required).toEqual([])
     expect(providerType('openai-compatible')).toBe('openai-compatible')
     expect(providerType('unknown')).toBe('custom')
   })

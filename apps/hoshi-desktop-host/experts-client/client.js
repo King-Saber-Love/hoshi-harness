@@ -15,6 +15,7 @@ window.__ModuleLoader__.load({
     const EXPERT_PATH = '/api/hoshi-experts'
     const SKILL_PATH = '/api/hoshi-skills'
     const CONNECTOR_PATH = '/api/hoshi-connectors'
+    const PLUGIN_PATH = '/api/hoshi-plugins'
     const CLEAR_EXPERT_ID = 'hoshi-clear-expert'
 
     /** Call the Host-owned expert proxy; the renderer never sees the gateway token. */
@@ -59,6 +60,18 @@ window.__ModuleLoader__.load({
       if (response.status === 204) return undefined
       const body = await response.json().catch(() => undefined)
       if (!response.ok) throw new Error(body?.message || `Connector request failed (${response.status})`)
+      return body
+    }
+
+    /** Call the Host-owned enterprise plugin market proxy. */
+    async function pluginApi(action, extra = {}) {
+      const response = await fetch(PLUGIN_PATH, {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action, ...extra }),
+      })
+      const body = await response.json().catch(() => undefined)
+      if (!response.ok) throw new Error(body?.message || `Plugin request failed (${response.status})`)
       return body
     }
 
@@ -183,23 +196,46 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const [query, setQuery] = useState('')
 
+      const [retry, setRetry] = useState(0)
+      const [loading, setLoading] = useState(true)
       useEffect(() => {
-        let alive = true
-        void (async () => {
+        let generation = 0
+        const refresh = async () => {
+          const attempt = ++generation
+          setLoading(true)
+          setError('')
+          setOpen(false)
+          setExperts([])
+          setCurrentId(null)
           try {
+            const session = await fetch('/hoshi/session', { credentials: 'same-origin', cache: 'no-store' })
+            if (!session.ok) throw new Error('Session check failed')
+            const state = await session.json()
+            if (attempt !== generation) return
+            if (state.loggedIn !== true) {
+              setError(t('sessionPending'))
+              return
+            }
             const [expertBody, currentBody] = await Promise.all([
               expertApi('list'),
               expertApi('current', { sessionId }),
             ])
-            if (!alive) return
+            if (attempt !== generation) return
             setExperts(expertBody?.experts ?? [])
             setCurrentId(currentBody?.expertId ?? null)
           } catch {
-            if (alive) setError(t('loadFailed'))
+            if (attempt === generation) setError(t('loadFailed'))
+          } finally {
+            if (attempt === generation) setLoading(false)
           }
-        })()
-        return () => { alive = false }
-      }, [sessionId])
+        }
+        window.addEventListener('hoshi:workspace-ready', refresh)
+        void refresh()
+        return () => {
+          generation++
+          window.removeEventListener('hoshi:workspace-ready', refresh)
+        }
+      }, [sessionId, retry])
 
       const choose = async (id) => {
         if (busy || id === (currentId ?? '')) return
@@ -256,8 +292,12 @@ window.__ModuleLoader__.load({
             'aria-label': t('expertMode', { name: current?.name || t('none') }),
             title: error || undefined,
             'aria-invalid': error ? 'true' : undefined,
-            disabled: locked || busy,
+            disabled: locked || busy || loading,
             onClick: () => {
+              if (error) {
+                setRetry(value => value + 1)
+                return
+              }
               if (open) setQuery('')
               setOpen(!open)
             },
@@ -267,7 +307,10 @@ window.__ModuleLoader__.load({
             createElement('span', { className: 'hoshi-exp-triggerLabel' }, current?.name || t('none')),
             createElement('span', { 'aria-hidden': true }, createElement(IconChevronDownOutlineRegular, { size: 14 }))),
         }),
-        error ? createElement('span', { className: 'hoshi-exp-error', role: 'status' }, error) : null)
+        error ? createElement(Button, {
+          variant: 'ghost', size: 'sm', disabled: busy || loading,
+          onClick: () => setRetry(value => value + 1),
+        }, error, ' · ', t('retry')) : null)
     }
 
     function ExpertSettings({ t }) {
@@ -652,12 +695,82 @@ window.__ModuleLoader__.load({
           : createElement('div', { className: 'hoshi-skill-empty' }, t('noConnectors')))
     }
 
+    function PluginsSettings({ t }) {
+      const [plugins, setPlugins] = useState([])
+      const [busyName, setBusyName] = useState('')
+      const [query, setQuery] = useState('')
+      const [error, setError] = useState('')
+      const refresh = useCallback(async () => {
+        try {
+          const body = await pluginApi('view')
+          setPlugins(body?.plugins ?? [])
+          setError('')
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : String(cause))
+        }
+      }, [])
+      useEffect(() => { void refresh() }, [refresh])
+      const act = async (action, name) => {
+        setBusyName(name)
+        setError('')
+        try {
+          await pluginApi(action, { name })
+          await refresh()
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : String(cause))
+        } finally {
+          setBusyName('')
+        }
+      }
+      const normalizedQuery = query.trim().toLocaleLowerCase()
+      const cards = plugins.filter(plugin => [plugin.name, plugin.description, plugin.version]
+        .some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(normalizedQuery)))
+        .map(plugin => {
+          const busy = busyName === plugin.name
+          const actions = []
+          if (!plugin.installed || !plugin.enabled) {
+            actions.push(createElement(Button, {
+              key: 'install', variant: 'primary', size: 'sm', disabled: busyName !== '',
+              onClick: () => void act('install', plugin.name),
+            }, busy ? t('pluginWorking') : t('pluginInstall')))
+          }
+          if (plugin.installed && !plugin.required) {
+            actions.push(createElement(Button, {
+              key: 'uninstall', variant: 'ghost', size: 'sm', disabled: busyName !== '',
+              onClick: () => void act('uninstall', plugin.name),
+            }, busy ? t('pluginWorking') : t('pluginUninstall')))
+          }
+          return createElement('li', { className: 'hoshi-skill-card', key: plugin.name },
+            createElement('div', { className: 'hoshi-skill-cardBody' },
+              createElement('div', { className: 'hoshi-skill-cardHead' },
+                createElement('span', { className: 'hoshi-skill-name' }, plugin.name)),
+              createElement('p', { className: 'hoshi-exp-cardDesc' }, plugin.description || t('pluginNoDescription')),
+              createElement('div', { className: 'hoshi-skill-badges' },
+                createElement('span', { className: 'hoshi-skill-badge' }, `v${plugin.version}`),
+                createElement('span', { className: 'hoshi-skill-badge' }, plugin.required ? t('pluginRequired') : plugin.installed ? t('pluginInstalled') : t('pluginAvailable')))),
+            actions.length > 0 ? createElement('div', { className: 'hoshi-skill-action' },
+              createElement('div', { className: 'hoshi-connector-actions' }, actions)) : null)
+        })
+      return createElement('div', { className: 'hoshi-exp-section' },
+        createElement('div', { className: 'hoshi-exp-head' }, createElement('div', null,
+          createElement('h2', { className: 'hoshi-exp-title' }, t('pluginsTitle')),
+          createElement('p', { className: 'hoshi-exp-intro' }, t('pluginsIntro')))),
+        error ? createElement('p', { className: 'hoshi-exp-error', role: 'alert' }, error) : null,
+        createElement('div', { className: 'hoshi-skill-toolbar' }, createElement(Input, {
+          className: 'hoshi-skill-search', value: query, onChange: event => setQuery(event.target.value),
+          placeholder: t('searchPlugins'), 'aria-label': t('searchPlugins'),
+        })),
+        cards.length > 0 ? createElement('ul', { className: 'hoshi-skill-grid' }, cards) :
+          createElement('div', { className: 'hoshi-skill-empty' }, t('noPlugins')))
+    }
+
     function AssetsPage({ t }) {
       const [activeTab, setActiveTab] = useState('experts')
       const items = [
         { value: 'experts', label: t('expertsTab'), id: 'hoshi-assets-tab-experts', panelId: 'hoshi-assets-panel-experts' },
         { value: 'skills', label: t('skillsTab'), id: 'hoshi-assets-tab-skills', panelId: 'hoshi-assets-panel-skills' },
         { value: 'connectors', label: t('connectorsTab'), id: 'hoshi-assets-tab-connectors', panelId: 'hoshi-assets-panel-connectors' },
+        { value: 'plugins', label: t('pluginsTab'), id: 'hoshi-assets-tab-plugins', panelId: 'hoshi-assets-panel-plugins' },
       ]
       const activeItem = items.find((item) => item.value === activeTab) ?? items[0]
       return createElement('div', { className: 'hoshi-exp-page' },
@@ -679,7 +792,9 @@ window.__ModuleLoader__.load({
           ? createElement(ExpertSettings, { t })
           : activeTab === 'skills'
             ? createElement(SkillsSettings, { t })
-            : createElement(ConnectorsSettings, { t })),
+            : activeTab === 'connectors'
+              ? createElement(ConnectorsSettings, { t })
+              : createElement(PluginsSettings, { t })),
       )
     }
 
@@ -704,8 +819,13 @@ window.__ModuleLoader__.load({
         }, 'hoshi-experts-client: styles')
         ctx.effect(() => ctx.locale.register(LOCALE, {
           en: {
-            panel: 'Experts & capabilities', assetTabs: 'Experts, skills, and connectors',
-            expertsTab: 'Experts', skillsTab: 'Skills', connectorsTab: 'Connectors',
+            panel: 'Experts & capabilities', assetTabs: 'Experts, skills, connectors, and plugins',
+            expertsTab: 'Experts', skillsTab: 'Skills', connectorsTab: 'Connectors', pluginsTab: 'Plugins',
+            pluginsTitle: 'Plugins', pluginsIntro: 'Install plugins from your enterprise market.',
+            searchPlugins: 'Search plugins', noPlugins: 'No plugins are available right now.',
+            pluginAvailable: 'Available', pluginInstalled: 'Installed', pluginRequired: 'Required by organization',
+            pluginInstall: 'Install', pluginUninstall: 'Uninstall', pluginWorking: 'Working…',
+            pluginNoDescription: 'No description provided.',
             skillsTitle: 'Skills', skillsIntro: 'Manage user skills and install skills from your market.',
             mySkills: 'My skills', skillMarket: 'market', skillViews: 'Skill views',
             searchSkills: 'Search skills',
@@ -732,12 +852,18 @@ window.__ModuleLoader__.load({
             empty: 'No experts in this category',
             none: 'No expert', expertMode: 'Expert: {name}',
             loadFailed: 'Could not load experts',
+            sessionPending: 'Waiting for sign-in', retry: 'Retry',
             search: 'Search experts', clearSearch: 'Clear search', noResults: 'No matching experts',
             clearSelection: 'Cancel expert selection',
           },
           zh: {
-            panel: '专家与能力', assetTabs: '专家与能力',
-            expertsTab: '专家', skillsTab: '技能', connectorsTab: '连接器',
+            panel: '专家与能力', assetTabs: '专家、技能、连接器与插件',
+            expertsTab: '专家', skillsTab: '技能', connectorsTab: '连接器', pluginsTab: '插件',
+            pluginsTitle: '插件市场', pluginsIntro: '从企业内网市场安装插件。',
+            searchPlugins: '搜索插件', noPlugins: '暂时没有可用插件。',
+            pluginAvailable: '可安装', pluginInstalled: '已安装', pluginRequired: '组织必装',
+            pluginInstall: '安装', pluginUninstall: '卸载', pluginWorking: '处理中…',
+            pluginNoDescription: '暂无描述。',
             skillsTitle: '技能', skillsIntro: '管理用户技能，并从技能市场安装。',
             mySkills: '我的技能', skillMarket: '技能市场', skillViews: '技能视图',
             searchSkills: '搜索技能',
@@ -764,6 +890,7 @@ window.__ModuleLoader__.load({
             empty: '该领域暂无专家',
             none: '未选择专家', expertMode: '专家：{name}',
             loadFailed: '专家列表加载失败',
+            sessionPending: '等待登录', retry: '重试',
             search: '搜索专家', clearSearch: '清除搜索', noResults: '没有匹配的专家',
             clearSelection: '取消专家选择',
           },

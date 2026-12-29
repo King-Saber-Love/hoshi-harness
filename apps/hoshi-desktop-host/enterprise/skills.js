@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { HoshiGatewayError } from './errors.js'
+import { createManagedBundlePolicy } from './managed-bundle-policy.js'
 
 const MANIFEST_NAME = 'hoshi-market-skills.json'
 const MAX_FILES = 256
@@ -303,15 +304,11 @@ export function createMarketSkillManager({ ctx, client, dshHome }) {
   }
   const skillRoot = resolve(dshHome, 'skills')
   const manifestPath = join(dshHome, MANIFEST_NAME)
-  let mutationTail = Promise.resolve()
+  const policy = createManagedBundlePolicy()
   let syncStatus
   let lastVerifiedAt = 0
 
-  function serialize(operation) {
-    const next = mutationTail.catch(() => {}).then(operation)
-    mutationTail = next
-    return next
-  }
+  const serialize = operation => policy.serialize(operation)
 
   async function installBundle(rawBundle, knownLocalSkills) {
     const bundle = marketSkill(rawBundle, true)

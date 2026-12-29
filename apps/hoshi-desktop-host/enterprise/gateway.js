@@ -1,6 +1,6 @@
 /** HTTP client for the hoshi-gateway `/api/v0/client` protocol. */
 import { HoshiGatewayError } from './errors.js'
-import { parseLoginResponse, parseIdentityResponse } from './protocol.js'
+import { parseLoginResponse, parseIdentityResponse, parseGatewayPlugin, parsePluginPolicy } from './protocol.js'
 
 /** Hostnames allowed to serve enterprise credentials over plain HTTP. */
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
@@ -99,6 +99,19 @@ export async function identity(gatewayUrl, token, request, timeoutMs) {
   const parsed = parseIdentityResponse(body)
   if (parsed === undefined) throw new HoshiGatewayError('Enterprise identity response is invalid', 'INVALID_RESPONSE')
   return parsed
+}
+
+export async function plugins(gatewayUrl, token, request, timeoutMs) {
+  const { response, body } = await json(request, `${gatewayUrl}/api/v0/client/plugins`, {
+    headers: { authorization: `Bearer ${token}` },
+  }, timeoutMs, 'Enterprise plugin catalog is unavailable')
+  if (response.status === 401) throw new HoshiGatewayError('Enterprise session was revoked', 'NOT_SIGNED_IN')
+  const items = Array.isArray(body?.plugins) ? body.plugins.map(parseGatewayPlugin) : undefined
+  const policy = parsePluginPolicy(body?.pluginPolicy)
+  if (!response.ok || items === undefined || items.some(item => item === undefined) || policy === undefined) {
+    throw new HoshiGatewayError('Enterprise plugin catalog is invalid', 'INVALID_RESPONSE')
+  }
+  return { plugins: items, pluginPolicy: policy }
 }
 
 /**

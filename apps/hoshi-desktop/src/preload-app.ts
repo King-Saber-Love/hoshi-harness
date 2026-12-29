@@ -100,6 +100,7 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     setActive: (active: boolean) => { ipcRenderer.send(DESKTOP_IPC.onboardingActive, active) },
   })
   ipcRenderer.on(DESKTOP_IPC.enterWorkspace, () => {
+    window.dispatchEvent(new Event('hoshi:workspace-ready'))
     const body = document.body
     const previous = body.getAttribute('tabindex')
     body.tabIndex = -1

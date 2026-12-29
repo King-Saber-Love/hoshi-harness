@@ -34,6 +34,9 @@ interface LoadedBundle {
   apply: (ctx: ClientContext) => void
   fetchMock: ReturnType<typeof vi.fn>
   segmentedTabs: UiComponent
+  events: EventTarget
+  mount: () => () => void
+  setters: ReturnType<typeof vi.fn>[]
 }
 
 interface UiElement {
@@ -47,7 +50,9 @@ function loadBundle(stateValues: unknown[] = []): LoadedBundle {
   let loaded: ModuleDefinition | undefined
   const fetchMock = vi.fn()
   let stateIndex = 0
-  const window = { __ModuleLoader__: { load: (value: ModuleDefinition) => { loaded = value } } }
+  const window = Object.assign(new EventTarget(), { __ModuleLoader__: { load: (value: ModuleDefinition) => { loaded = value } } })
+  const setters: ReturnType<typeof vi.fn>[] = []
+  let mount!: () => () => void
   const react = {
     createElement: vi.fn((...args: unknown[]) => ({
       type: args[0],
@@ -57,10 +62,12 @@ function loadBundle(stateValues: unknown[] = []): LoadedBundle {
       },
     })),
     useCallback: (fn: unknown) => fn,
-    useEffect: vi.fn(),
+    useEffect: (effect: () => () => void) => { mount = effect },
     useState: (initial: unknown) => {
       const index = stateIndex++
-      return [index < stateValues.length ? stateValues[index] : initial, vi.fn()]
+      const setter = vi.fn()
+      setters.push(setter)
+      return [index < stateValues.length ? stateValues[index] : initial, setter]
     },
   }
   const segmentedTabs: UiComponent = () => null
@@ -88,7 +95,7 @@ function loadBundle(stateValues: unknown[] = []): LoadedBundle {
     if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return primitives
     throw new Error(`unexpected require ${name}`)
   })
-  return { ...module, id: loaded!.id, fetchMock, segmentedTabs }
+  return { ...module, id: loaded!.id, fetchMock, segmentedTabs, events: window, mount: () => mount(), setters }
 }
 
 function clientContext() {
@@ -225,6 +232,7 @@ describe('experts client bundle', () => {
       { value: 'experts', label: 'expertsTab', panelId: 'hoshi-assets-panel-experts' },
       { value: 'skills', label: 'skillsTab', panelId: 'hoshi-assets-panel-skills' },
       { value: 'connectors', label: 'connectorsTab', panelId: 'hoshi-assets-panel-connectors' },
+      { value: 'plugins', label: 'pluginsTab', panelId: 'hoshi-assets-panel-plugins' },
     ])
     expect(panel.props).toMatchObject({
       id: 'hoshi-assets-panel-experts',
@@ -259,6 +267,29 @@ describe('experts client bundle', () => {
     bundle.apply(ctx)
     for (const effect of effects) effect(ctx)
     expect(ctx.commandUi.register).not.toHaveBeenCalled()
+  })
+
+  it('loads experts after login without remounting the conversation', async () => {
+    const bundle = loadBundle()
+    const { ctx, registrations } = clientContext()
+    bundle.apply(ctx)
+    const control = asComponent(registrations.find(item => item.name === 'conversation.input.left')!.component)
+    control({ sessionId: 'ses_1', t: (key: string) => key })
+    bundle.fetchMock.mockResolvedValueOnce(Response.json({ loggedIn: false }))
+      .mockResolvedValueOnce(Response.json({ loggedIn: true }))
+      .mockResolvedValueOnce(Response.json({ experts: [{ id: 'exp_1' }] }))
+      .mockResolvedValueOnce(Response.json({ expertId: 'exp_1' }))
+    const cleanup = bundle.mount()
+    await vi.waitFor(() => { expect(bundle.setters[4]).toHaveBeenCalledWith('sessionPending') })
+    expect(bundle.fetchMock).toHaveBeenCalledOnce()
+    expect(bundle.fetchMock.mock.calls[0][0]).toBe('/hoshi/session')
+    bundle.events.dispatchEvent(new Event('hoshi:workspace-ready'))
+    await vi.waitFor(() => { expect(bundle.setters[1]).toHaveBeenLastCalledWith('exp_1') })
+    expect(bundle.setters[4]).toHaveBeenLastCalledWith('')
+    expect(bundle.setters[0]).toHaveBeenLastCalledWith([{ id: 'exp_1' }])
+    cleanup()
+    bundle.events.dispatchEvent(new Event('hoshi:workspace-ready'))
+    expect(bundle.fetchMock).toHaveBeenCalledTimes(4)
   })
 
   it('passes the selected expert id to the bind request', async () => {

@@ -62,9 +62,26 @@ export function parseGatewayPlugin(value) {
   const strings = ['name', 'version', 'description', 'githubUrl', 'manifestUrl', 'checksum']
     .map(field => [field, text(body[field], 2048)])
   const id = required(body.id)
-  if (id === undefined || strings.some(([, field]) => field === undefined) || typeof body.enabled !== 'boolean') return undefined
+  if (id === undefined || strings.some(([, field]) => field === undefined) || typeof body.enabled !== 'boolean'
+    || (body.required !== undefined && typeof body.required !== 'boolean')) return undefined
   strings.unshift(['id', id])
-  return { ...Object.fromEntries(strings), enabled: body.enabled }
+  return { ...Object.fromEntries(strings), enabled: body.enabled, required: body.required === true }
+}
+
+/** Validate the enterprise-managed plugin market policy. */
+export function parsePluginPolicy(value) {
+  const body = record(value)
+  if (body === undefined || !Number.isSafeInteger(body.revision) || body.revision < 0) return undefined
+  const indexUrl = text(body.indexUrl, 2048)
+  if (indexUrl !== '' && indexUrl !== undefined) {
+    try {
+      const parsed = new URL(indexUrl)
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.hash) return undefined
+    } catch { return undefined }
+  }
+  const required = array(body.required)?.map(parseGatewayPlugin)
+  if (required === undefined || required.some(item => item === undefined)) return undefined
+  return { revision: body.revision, indexUrl: indexUrl ?? '', required }
 }
 
 /**
@@ -113,10 +130,13 @@ export function parseLoginResponse(value) {
   const user = parseIdentityUser(body.user)
   const providers = array(body.providers)?.map(parseGatewayProvider)
   const plugins = array(body.plugins)?.map(parseGatewayPlugin)
+  const pluginPolicy = body.pluginPolicy === undefined
+    ? { revision: 0, indexUrl: '', required: [] }
+    : parsePluginPolicy(body.pluginPolicy)
   if (token === undefined || !TOKEN.test(token) || body.tokenType !== 'Bearer' || expiresAt === undefined
-    || user === undefined || providers === undefined || plugins === undefined
+    || user === undefined || providers === undefined || plugins === undefined || pluginPolicy === undefined
     || providers.some(item => item === undefined) || plugins.some(item => item === undefined)) return undefined
-  return { token, tokenType: 'Bearer', expiresAt, user, providers, plugins }
+  return { token, tokenType: 'Bearer', expiresAt, user, providers, plugins, pluginPolicy }
 }
 
 /** @param value - parsed identity body. @returns validated identity response or undefined. */
@@ -147,10 +167,13 @@ export function parseSessionPayload(value) {
   const user = parsePublicUser(body.user)
   const providers = array(body.providers)?.map(parseGatewayProvider)
   const plugins = array(body.plugins)?.map(parseGatewayPlugin)
+  const pluginPolicy = body.pluginPolicy === undefined
+    ? { revision: 0, indexUrl: '', required: [] }
+    : parsePluginPolicy(body.pluginPolicy)
   if (token === undefined || !TOKEN.test(token) || fingerprint === undefined || !FINGERPRINT.test(fingerprint)
-    || expiresAt === undefined || user === undefined || providers === undefined || plugins === undefined
+    || expiresAt === undefined || user === undefined || providers === undefined || plugins === undefined || pluginPolicy === undefined
     || providers.some(item => item === undefined) || plugins.some(item => item === undefined)) return undefined
-  return { version: 1, token, fingerprint, expiresAt, user, providers, plugins }
+  return { version: 1, token, fingerprint, expiresAt, user, providers, plugins, pluginPolicy }
 }
 
 /**
