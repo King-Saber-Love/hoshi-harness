@@ -231,7 +231,6 @@ describe('experts client bundle', () => {
     expect(tabs.props.items).toMatchObject([
       { value: 'experts', label: 'expertsTab', panelId: 'hoshi-assets-panel-experts' },
       { value: 'skills', label: 'skillsTab', panelId: 'hoshi-assets-panel-skills' },
-      { value: 'connectors', label: 'connectorsTab', panelId: 'hoshi-assets-panel-connectors' },
       { value: 'plugins', label: 'pluginsTab', panelId: 'hoshi-assets-panel-plugins' },
     ])
     expect(panel.props).toMatchObject({

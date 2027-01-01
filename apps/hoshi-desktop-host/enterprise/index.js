@@ -12,10 +12,8 @@ import {
 import {
   createMarketSkillClient, createMarketSkillManager, handleMarketSkillRequest,
 } from './skills.js'
-import {
-  createMarketConnectorClient, createMarketConnectorManager, handleMarketConnectorRequest,
-} from './connectors.js'
 import { createGatewayPluginManager } from './plugins.js'
+import { deleteHoshiSession, HoshiSessionDeleteError, installSessionHandleTracker } from './session-delete.js'
 
 /** Stable plugin name used by the profile patch row. */
 export const name = 'hoshi-gateway-account'
@@ -23,7 +21,7 @@ export const name = 'hoshi-gateway-account'
 /** Services whose declarations must exist before the gate registers its routes. */
 export const inject = [
   'webServer', 'connection', 'connection.authentication', 'credentials', 'settings', 'agentDefaultModel',
-  'skills',
+  'skills', 'agents', 'sessions', 'sessionPersistence', 'workspaceRegistry',
 ]
 
 /**
@@ -49,6 +47,7 @@ const MAX_BODY_BYTES = 1024
 const LOGIN_PATH = '/hoshi/login'
 const SESSION_PATH = '/hoshi/session'
 const LOGOUT_PATH = '/hoshi/logout'
+const SESSION_DELETE_PATH = '/api/hoshi-sessions'
 
 async function readJson(request) {
   if (!String(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) return undefined
@@ -91,6 +90,7 @@ function failureStatus(error) {
  */
 export function apply(ctx, config) {
   const settings = resolveSettings(config)
+  const sessionHandles = installSessionHandleTracker(ctx)
   const expertClient = createExpertClient({
     gatewayUrl: settings.gatewayUrl,
     tokenOf: () => gate.payload?.token,
@@ -118,24 +118,8 @@ export function apply(ctx, config) {
       .finally(() => { syncingSkills = false })
   }
   const SKILL_SYNC_INTERVAL_MS = 30 * 60 * 1000
-  const marketConnectorClient = createMarketConnectorClient({
-    gatewayUrl: settings.gatewayUrl,
-    tokenOf: () => gate.payload?.token,
-    request: fetch,
-    timeoutMs: settings.timeoutMs,
-  })
-  const marketConnectors = createMarketConnectorManager({ ctx, client: marketConnectorClient })
-  let syncingConnectors = false
-  const syncConnectorsInBackground = () => {
-    if (syncingConnectors) return
-    syncingConnectors = true
-    void marketConnectors.reconcile()
-      .catch(error => { ctx.logger.warn('hoshi connector: background sync failed', error) })
-      .finally(() => { syncingConnectors = false })
-  }
   const syncBackgroundServices = () => {
     syncSkillsInBackground()
-    syncConnectorsInBackground()
     void gatewayPlugins.reconcile().catch(error => { ctx.logger.warn('hoshi plugin: background sync failed', error) })
   }
   const gate = new SessionGate({ ctx, config: settings, onRelease: () => binder.release() })
@@ -152,12 +136,6 @@ export function apply(ctx, config) {
     requestBody: 'buffered',
     fetch: request => handleMarketSkillRequest(marketSkills, request),
   }), 'hoshi-gateway-account: skills')
-  ctx.effect(() => ctx.connection.fetch.register({
-    path: '/api/hoshi-connectors',
-    methods: ['POST'],
-    requestBody: 'buffered',
-    fetch: request => handleMarketConnectorRequest(marketConnectors, request),
-  }), 'hoshi-gateway-account: connectors')
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/hoshi-plugins',
     methods: ['POST'],
@@ -178,6 +156,30 @@ export function apply(ctx, config) {
       }
     },
   }), 'hoshi-gateway-account: plugins')
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: SESSION_DELETE_PATH,
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: async request => {
+      if (!gate.signedIn) return Response.json({ error: 'NOT_SIGNED_IN', message: 'Sign in is required.' }, { status: 401 })
+      let body
+      try { body = await request.json() } catch { return Response.json({ error: 'INVALID_REQUEST', message: 'Body must be JSON.' }, { status: 400 }) }
+      if (body?.action !== 'delete' || typeof body.sessionId !== 'string') {
+        return Response.json({ error: 'INVALID_REQUEST', message: 'A Session ID is required.' }, { status: 400 })
+      }
+      try {
+        const result = await deleteHoshiSession(ctx, body.sessionId, { handleOf: sessionHandles.get })
+        return Response.json(result)
+      } catch (error) {
+        const code = error instanceof HoshiSessionDeleteError ? error.code : 'SESSION_DELETE_FAILED'
+        const status = code === 'SESSION_NOT_FOUND' ? 404
+          : code === 'INVALID_SESSION_ID' || code === 'INVALID_REQUEST' ? 400
+            : code === 'SESSION_DELETE_UNSUPPORTED' ? 409
+              : 500
+        return Response.json({ error: code, message: error instanceof Error ? error.message : String(error) }, { status })
+      }
+    },
+  }), 'hoshi-gateway-account: session deletion')
   ctx.effect(() => {
     void gate.restore().then(() => {
       if (gate.signedIn) syncBackgroundServices()

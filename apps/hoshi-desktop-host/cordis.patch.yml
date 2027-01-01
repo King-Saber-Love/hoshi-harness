@@ -18,6 +18,8 @@
       name: ./account-client/index.js
     - id: hoshi-experts-client
       name: ./experts-client/index.js
+    - id: hoshi-session-client
+      name: ./session-client/index.js
     - id: hoshi-gateway-account
       name: ./enterprise/index.js
       config:

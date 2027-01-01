@@ -14,7 +14,6 @@ window.__ModuleLoader__.load({
     const PANEL_ID = 'hoshi-experts'
     const EXPERT_PATH = '/api/hoshi-experts'
     const SKILL_PATH = '/api/hoshi-skills'
-    const CONNECTOR_PATH = '/api/hoshi-connectors'
     const PLUGIN_PATH = '/api/hoshi-plugins'
     const CLEAR_EXPERT_ID = 'hoshi-clear-expert'
 
@@ -45,21 +44,6 @@ window.__ModuleLoader__.load({
       if (response.status === 204) return undefined
       const body = await response.json().catch(() => undefined)
       if (!response.ok) throw new Error(body?.message || `Skill request failed (${response.status})`)
-      return body
-    }
-
-    /** Call the Host-owned connector proxy; the renderer never sees the Gateway token. */
-    async function connectorApi(action, extra = {}) {
-      const response = await fetch(CONNECTOR_PATH, {
-        method: 'POST',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ action, ...extra }),
-      })
-      if (response.status === 204) return undefined
-      const body = await response.json().catch(() => undefined)
-      if (!response.ok) throw new Error(body?.message || `Connector request failed (${response.status})`)
       return body
     }
 
@@ -167,12 +151,7 @@ window.__ModuleLoader__.load({
 .hoshi-skill-status { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
 .hoshi-skill-empty { padding: 20px; border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-tertiary); font-size: 13px; }
-.hoshi-connector-head { display: flex; align-items: center; gap: 10px; }
-.hoshi-connector-icon { flex: none; width: 36px; height: 36px; border-radius: var(--dsw-radius-md);
-  display: inline-flex; align-items: center; justify-content: center; font-size: 18px;
-  background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-primary); overflow: hidden; }
-.hoshi-connector-icon img { width: 100%; height: 100%; object-fit: cover; }
-.hoshi-connector-actions { display: flex; gap: 6px; align-items: center; }
+.hoshi-plugin-actions { display: flex; gap: 6px; align-items: center; }
 `
 
     /** The sidebar entry glyph; the sidebar owns the button, label, and selected state. */
@@ -585,116 +564,6 @@ window.__ModuleLoader__.load({
             : createElement('div', { className: 'hoshi-skill-empty' }, t('noMarketSkills'))))
     }
 
-    function ConnectorsSettings({ t }) {
-      const [connectors, setConnectors] = useState([])
-      const [busySlug, setBusySlug] = useState('')
-      const [query, setQuery] = useState('')
-      const [error, setError] = useState('')
-      const [restartNeeded, setRestartNeeded] = useState(false)
-
-      const refresh = useCallback(async () => {
-        try {
-          const body = await connectorApi('view')
-          setConnectors(body?.connectors ?? [])
-          setError(body?.marketError || body?.pluginError || '')
-        } catch (cause) {
-          setError(cause instanceof Error ? cause.message : String(cause))
-        }
-      }, [])
-
-      useEffect(() => { void refresh() }, [refresh])
-
-      const act = async (action, slug) => {
-        setBusySlug(slug)
-        setError('')
-        try {
-          const body = await connectorApi(action, { slug })
-          if (body?.change?.application === 'restart-required') setRestartNeeded(true)
-          await refresh()
-        } catch (cause) {
-          setError(cause instanceof Error ? cause.message : String(cause))
-        } finally {
-          setBusySlug('')
-        }
-      }
-
-      const normalizedQuery = query.trim().toLocaleLowerCase()
-      const matches = (connector) => [connector.name, connector.description, connector.category, connector.slug]
-        .some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(normalizedQuery))
-      const statusLabel = (status) => t({
-        missing: 'connectorStatusMissing',
-        installed: 'connectorStatusInstalled',
-        enabled: 'connectorStatusEnabled',
-        blocked: 'connectorStatusBlocked',
-      }[status] ?? 'connectorStatusMissing')
-
-      const cards = connectors.filter(matches).map(connector => {
-        const isIconUrl = /^https?:\/\//u.test(connector.icon)
-        const busy = busySlug === connector.slug
-        const actions = []
-        if (connector.policy !== 'blocked') {
-          if (connector.status === 'missing') {
-            actions.push(createElement(Button, {
-              key: 'install', variant: 'primary', size: 'sm',
-              disabled: busySlug !== '', onClick: () => void act('install', connector.slug),
-            }, busy ? t('working') : t('install')))
-          } else {
-            if (connector.status === 'installed') {
-              actions.push(createElement(Button, {
-                key: 'enable', variant: 'primary', size: 'sm',
-                disabled: busySlug !== '', onClick: () => void act('enable', connector.slug),
-              }, busy ? t('working') : t('connectorEnable')))
-            } else if (connector.status === 'enabled') {
-              actions.push(createElement(Button, {
-                key: 'disable', variant: 'ghost', size: 'sm',
-                disabled: busySlug !== '', onClick: () => void act('disable', connector.slug),
-              }, busy ? t('working') : t('connectorDisable')))
-            }
-            if (connector.policy !== 'required') {
-              actions.push(createElement(Button, {
-                key: 'uninstall', variant: 'ghost', size: 'sm',
-                disabled: busySlug !== '', onClick: () => void act('uninstall', connector.slug),
-              }, t('connectorUninstall')))
-            }
-          }
-        }
-        return createElement('li', { className: 'hoshi-skill-card', key: connector.slug },
-          createElement('div', { className: 'hoshi-skill-cardBody' },
-            createElement('div', { className: 'hoshi-connector-head' },
-              createElement('span', { className: 'hoshi-connector-icon', 'aria-hidden': true },
-                isIconUrl ? createElement('img', { src: connector.icon, alt: '' }) : (connector.icon || connector.name.slice(0, 1))),
-              createElement('span', { className: 'hoshi-skill-name' }, connector.name)),
-            createElement('p', { className: 'hoshi-exp-cardDesc' }, connector.description || t('noSkillDescription')),
-            createElement('div', { className: 'hoshi-skill-badges' },
-              connector.category ? createElement('span', { className: 'hoshi-skill-badge' }, connector.category) : null,
-              createElement('span', { className: 'hoshi-skill-badge' }, `v${connector.version}`),
-              createElement('span', { className: 'hoshi-skill-badge' }, statusLabel(connector.status)),
-              connector.policy === 'required' ? createElement('span', { className: 'hoshi-skill-badge' }, t('connectorRequired')) : null,
-              connector.requiresAccount ? createElement('span', { className: 'hoshi-skill-badge' }, t('connectorAccountRequired')) : null)),
-          actions.length > 0 ? createElement('div', { className: 'hoshi-skill-action' },
-            createElement('div', { className: 'hoshi-connector-actions' }, actions)) : null)
-      })
-
-      return createElement('div', { className: 'hoshi-exp-section' },
-        createElement('div', { className: 'hoshi-exp-head' },
-          createElement('div', null,
-            createElement('h2', { className: 'hoshi-exp-title' }, t('connectorsTitle')),
-            createElement('p', { className: 'hoshi-exp-intro' }, t('connectorsIntro')))),
-        restartNeeded ? createElement('p', { className: 'hoshi-skill-status', role: 'status' }, t('connectorRestartHint')) : null,
-        error ? createElement('p', { className: 'hoshi-exp-error', role: 'alert' }, error) : null,
-        createElement('div', { className: 'hoshi-skill-toolbar' },
-          createElement(Input, {
-            className: 'hoshi-skill-search',
-            value: query,
-            onChange: event => setQuery(event.target.value),
-            placeholder: t('searchConnectors'),
-            'aria-label': t('searchConnectors'),
-          })),
-        cards.length > 0
-          ? createElement('ul', { className: 'hoshi-skill-grid' }, cards)
-          : createElement('div', { className: 'hoshi-skill-empty' }, t('noConnectors')))
-    }
-
     function PluginsSettings({ t }) {
       const [plugins, setPlugins] = useState([])
       const [busyName, setBusyName] = useState('')
@@ -749,7 +618,7 @@ window.__ModuleLoader__.load({
                 createElement('span', { className: 'hoshi-skill-badge' }, `v${plugin.version}`),
                 createElement('span', { className: 'hoshi-skill-badge' }, plugin.required ? t('pluginRequired') : plugin.installed ? t('pluginInstalled') : t('pluginAvailable')))),
             actions.length > 0 ? createElement('div', { className: 'hoshi-skill-action' },
-              createElement('div', { className: 'hoshi-connector-actions' }, actions)) : null)
+              createElement('div', { className: 'hoshi-plugin-actions' }, actions)) : null)
         })
       return createElement('div', { className: 'hoshi-exp-section' },
         createElement('div', { className: 'hoshi-exp-head' }, createElement('div', null,
@@ -769,7 +638,6 @@ window.__ModuleLoader__.load({
       const items = [
         { value: 'experts', label: t('expertsTab'), id: 'hoshi-assets-tab-experts', panelId: 'hoshi-assets-panel-experts' },
         { value: 'skills', label: t('skillsTab'), id: 'hoshi-assets-tab-skills', panelId: 'hoshi-assets-panel-skills' },
-        { value: 'connectors', label: t('connectorsTab'), id: 'hoshi-assets-tab-connectors', panelId: 'hoshi-assets-panel-connectors' },
         { value: 'plugins', label: t('pluginsTab'), id: 'hoshi-assets-tab-plugins', panelId: 'hoshi-assets-panel-plugins' },
       ]
       const activeItem = items.find((item) => item.value === activeTab) ?? items[0]
@@ -792,9 +660,7 @@ window.__ModuleLoader__.load({
           ? createElement(ExpertSettings, { t })
           : activeTab === 'skills'
             ? createElement(SkillsSettings, { t })
-            : activeTab === 'connectors'
-              ? createElement(ConnectorsSettings, { t })
-              : createElement(PluginsSettings, { t })),
+            : createElement(PluginsSettings, { t })),
       )
     }
 
@@ -819,8 +685,8 @@ window.__ModuleLoader__.load({
         }, 'hoshi-experts-client: styles')
         ctx.effect(() => ctx.locale.register(LOCALE, {
           en: {
-            panel: 'Experts & capabilities', assetTabs: 'Experts, skills, connectors, and plugins',
-            expertsTab: 'Experts', skillsTab: 'Skills', connectorsTab: 'Connectors', pluginsTab: 'Plugins',
+            panel: 'Experts & capabilities', assetTabs: 'Experts, skills, and plugins',
+            expertsTab: 'Experts', skillsTab: 'Skills', pluginsTab: 'Plugins',
             pluginsTitle: 'Plugins', pluginsIntro: 'Install plugins from your enterprise market.',
             searchPlugins: 'Search plugins', noPlugins: 'No plugins are available right now.',
             pluginAvailable: 'Available', pluginInstalled: 'Installed', pluginRequired: 'Required by organization',
@@ -837,13 +703,6 @@ window.__ModuleLoader__.load({
             installed: 'Installed', working: 'Working…',
             skillConflict: 'Local conflict',
             skillConflictDescription: 'A same-name local skill or inconsistent local/market version needs attention; files were not overwritten.',
-            connectorsTitle: 'Connectors', connectorsIntro: 'Install and manage enterprise connectors.',
-            searchConnectors: 'Search connectors', noConnectors: 'No connectors are available right now.',
-            connectorStatusMissing: 'Not installed', connectorStatusInstalled: 'Disabled',
-            connectorStatusEnabled: 'Enabled', connectorStatusBlocked: 'Blocked by policy',
-            connectorRequired: 'Required', connectorAccountRequired: 'Account required',
-            connectorEnable: 'Enable', connectorDisable: 'Disable', connectorUninstall: 'Uninstall',
-            connectorRestartHint: 'Some changes take effect after restarting the app.',
             title: 'Experts', intro: 'Reusable personas available in your conversations.',
             all: 'All', new: 'New expert', name: 'Name',
             category: 'Category', description: 'Description',
@@ -857,8 +716,8 @@ window.__ModuleLoader__.load({
             clearSelection: 'Cancel expert selection',
           },
           zh: {
-            panel: '专家与能力', assetTabs: '专家、技能、连接器与插件',
-            expertsTab: '专家', skillsTab: '技能', connectorsTab: '连接器', pluginsTab: '插件',
+            panel: '专家与能力', assetTabs: '专家、技能与插件',
+            expertsTab: '专家', skillsTab: '技能', pluginsTab: '插件',
             pluginsTitle: '插件市场', pluginsIntro: '从企业内网市场安装插件。',
             searchPlugins: '搜索插件', noPlugins: '暂时没有可用插件。',
             pluginAvailable: '可安装', pluginInstalled: '已安装', pluginRequired: '组织必装',
@@ -875,13 +734,6 @@ window.__ModuleLoader__.load({
             installed: '已安装', working: '处理中…',
             skillConflict: '本机冲突',
             skillConflictDescription: '发现同名本机技能或本地/市场版本冲突，未覆盖现有文件。',
-            connectorsTitle: '连接器', connectorsIntro: '安装和管理企业连接器。',
-            searchConnectors: '搜索连接器', noConnectors: '暂时没有可用的连接器。',
-            connectorStatusMissing: '未安装', connectorStatusInstalled: '已停用',
-            connectorStatusEnabled: '已启用', connectorStatusBlocked: '企业禁用',
-            connectorRequired: '必装', connectorAccountRequired: '需连接账号',
-            connectorEnable: '启用', connectorDisable: '停用', connectorUninstall: '卸载',
-            connectorRestartHint: '部分更改将在重启应用后生效。',
             title: '专家', intro: '可在对话中复用的人物角色，按领域分类管理。',
             all: '全部', new: '新建专家', name: '名称',
             category: '领域', description: '描述',

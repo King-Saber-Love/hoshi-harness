@@ -18,6 +18,7 @@
     "cordis.patch.yml",
     "account-client",
     "experts-client",
+    "session-client",
     "brand",
     "enterprise"
   ],
